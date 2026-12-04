@@ -1,15 +1,21 @@
 // The ProPresenter .pro file: the Presentation's Slides, each copying its design from the Template.
 //
-// writeProFile({ name, slides }, templateBytes?) returns the .pro bytes (Uint8Array).
+// writeProFile({ name, slides }, templateBytes?, pictures?) returns the .pro bytes (Uint8Array).
 // templateBytes is a Template .pro exported from ProPresenter; without one, the plain built-in
 // design is used. A .pro is a protobuf rv.data.Presentation (see docs/adr/0001-…).
+// pictures: the bundled pictures (see pictures.js). Each Series graphic Slide draws the Series
+// graphic; with a Series background, every text Slide plays it on ProPresenter's background layer
+// (see docs/adr/0002-…).
 //
 // Groups come from groupSlides (groups.js), shared with the plain-text backup.
 
-import { Presentation, Cue, UUID } from './propresenter-schema.js';
-import { BUILT_IN_DESIGNS, BUILT_IN_TEMPLATE } from './built-in-template.js';
+import { Presentation, Cue, UUID, Action } from './propresenter-schema.js';
+import { BUILT_IN_DESIGNS, BUILT_IN_TEMPLATE, RECTANGLE } from './built-in-template.js';
 import { plainRtf, replaceRtfText } from './rtf.js';
 import { groupSlides } from './groups.js';
+import { newUuid } from './new-uuid.js';
+import { mediaReference } from './pictures.js';
+import { asBytes } from './bytes.js';
 
 // WHICH TEMPLATE SLIDE IS WHICH DESIGN. Set this when the church's Template arrives.
 //   slide:     the slide's number in the Template, counting from 1 in the order ProPresenter lists them.
@@ -24,11 +30,14 @@ const TEMPLATE_DESIGNS = {
 };
 
 // Group colors (red, green, blue from 0 to 1): every Passage and Loose verse group in one color,
-// every Point group in a second color.
-const PASSAGE_COLOR = { red: 0.2, green: 0.5, blue: 1, alpha: 1 };
-const POINT_COLOR = { red: 1, green: 0.6, blue: 0.1, alpha: 1 };
+// every Point group in a second color, every Series graphic group in a third.
+const GROUP_COLORS = {
+  verse: { red: 0.2, green: 0.5, blue: 1, alpha: 1 },
+  point: { red: 1, green: 0.6, blue: 0.1, alpha: 1 },
+  seriesGraphic: { red: 0.6, green: 0.3, blue: 0.9, alpha: 1 },
+};
 
-export function writeProFile(presentation, templateBytes) {
+export function writeProFile(presentation, templateBytes, pictures = {}) {
   const bytes = templateBytes ? asBytes(templateBytes) : BUILT_IN_TEMPLATE;
   const designs = templateBytes ? TEMPLATE_DESIGNS : BUILT_IN_DESIGNS;
   const template = Presentation.decode(bytes);
@@ -37,13 +46,16 @@ export function writeProFile(presentation, templateBytes) {
 
   const cues = [];
   const cueGroups = groupSlides(presentation.slides).map((group) => {
-    const groupCues = group.slides.map((slide) => slideCue(slide.kind === 'verse' ? verseDesign : pointDesign, slide));
+    const groupCues = group.slides.map((slide) => {
+      if (slide.kind === 'seriesGraphic') return seriesGraphicCue(pointDesign, pictures.seriesGraphic);
+      return slideCue(slide.kind === 'verse' ? verseDesign : pointDesign, slide, pictures);
+    });
     cues.push(...groupCues);
     return {
       group: {
         uuid: newUuid(),
         name: group.name,
-        color: group.kind === 'verse' ? PASSAGE_COLOR : POINT_COLOR,
+        color: GROUP_COLORS[group.kind],
         hotKey: {},
       },
       cue_identifiers: groupCues.map((cue) => ({ string: cue.uuid.string })),
@@ -65,6 +77,8 @@ export function writeProFile(presentation, templateBytes) {
   written.cue_group_placements = [];
   written.provider = null;
   if (written.ccli) written.ccli = {};
+  // Like a slide background color, the Template's background would hide the Series background.
+  if (pictures.seriesBackground && written.background) written.background.is_enabled = false;
   const encoded = Presentation.encode(written).finish();
   return new Uint8Array(encoded.buffer, encoded.byteOffset, encoded.byteLength);
 }
@@ -97,7 +111,7 @@ function isTextElement(slideElement) {
 }
 
 // A copy of the design slide holding this Slide's text (and Reference, on the Verse design).
-function slideCue(design, slide) {
+function slideCue(design, slide, { seriesBackground }) {
   const cue = Cue.decode(Cue.encode(design.cue).finish());
   giveFreshUuids(cue);
   cue.name = '';
@@ -105,7 +119,54 @@ function slideCue(design, slide) {
   const elements = baseSlide(cue).elements;
   setText(elements[design.text], slide.text);
   if (design.reference >= 0) setText(elements[design.reference], slide.reference ?? '');
+  if (seriesBackground) {
+    // A slide background color draws above the background layer, hiding the Series background.
+    baseSlide(cue).draws_background_color = false;
+    cue.actions.push(backgroundAction(seriesBackground));
+  }
   return cue;
+}
+
+// A Series graphic Slide: the Series graphic filling a slide the size of the Template's slides. It
+// has no media action, so the Series background keeps playing underneath.
+function seriesGraphicCue(design, picture) {
+  const { size } = baseSlide(design.cue);
+  const graphic = {
+    info: 0, // INFO_NONE: a plain element, not one of the Template's
+    element: {
+      uuid: newUuid(),
+      name: 'Series graphic',
+      bounds: { origin: { x: 0, y: 0 }, size },
+      opacity: 1,
+      path: RECTANGLE,
+      fill: { enable: true, media: mediaReference(picture) },
+    },
+  };
+  return Cue.fromObject({
+    uuid: newUuid(),
+    completion_action_type: 1, // LAST
+    hot_key: {},
+    isEnabled: true,
+    actions: [
+      {
+        uuid: newUuid(),
+        isEnabled: true,
+        type: 11, // ACTION_TYPE_PRESENTATION_SLIDE
+        slide: { presentation: { base_slide: { uuid: newUuid(), size, elements: [graphic] }, chord_chart: { platform: 1 } } },
+      },
+    ],
+  });
+}
+
+// Plays a picture on ProPresenter's background layer, under the slide layer. Nothing clears it
+// afterwards: the operator clears it as they would any background.
+function backgroundAction(picture) {
+  return Action.fromObject({
+    uuid: newUuid(),
+    isEnabled: true,
+    type: 2, // ACTION_TYPE_MEDIA
+    media: { element: mediaReference(picture), layer_type: 0 /* LAYER_TYPE_BACKGROUND */, image: {} },
+  });
 }
 
 // Replaces an element's text, keeping its font, size, color and position.
@@ -164,17 +225,4 @@ function walk(message, visit) {
       walk(item, visit);
     }
   }
-}
-
-function newUuid() {
-  if (globalThis.crypto?.randomUUID) return { string: crypto.randomUUID().toUpperCase() };
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  bytes[6] = (bytes[6] & 0x0f) | 0x40; // version 4
-  bytes[8] = (bytes[8] & 0x3f) | 0x80; // variant 1
-  const hex = [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('').toUpperCase();
-  return { string: `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}` };
-}
-
-function asBytes(bytes) {
-  return bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
 }

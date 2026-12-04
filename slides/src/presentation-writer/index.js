@@ -1,7 +1,9 @@
-// Presentation writer: turns a Presentation ({ name, slides }) plus the Template
-// into ProPresenter .pro bytes, and separately into the plain-text backup, and
-// names the two downloads.
+// Presentation writer: turns a Presentation ({ name, slides }) plus the Template and the pictures
+// into ProPresenter .pro bytes, wrapped with the pictures in a .proBundle when there are any (see
+// presentation-download.js), and separately into the plain-text backup, and names the downloads.
 
 export { writeProFile } from './pro-file.js';
 export { writeTextBackup } from './text-backup.js';
 export { downloadFileNames } from './file-names.js';
+export { anyPictureUsed, bundledPictures, pictureFormat } from './pictures.js';
+export { presentationDownload } from './presentation-download.js';

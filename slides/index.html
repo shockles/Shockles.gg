@@ -16,6 +16,9 @@
     <symbol id="icon-doc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></symbol>
     <symbol id="icon-text" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 6h14M5 11h14M5 16h9"/></symbol>
     <symbol id="icon-exclamation" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 7v6M12 17h.01"/></symbol>
+    <symbol id="icon-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="icon-xmark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="icon-photo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m21 16-5-5-9 8"/></symbol>
     <symbol id="icon-triangle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></symbol>
   </svg>
 
@@ -27,8 +30,8 @@
       <ol class="steps">
         <li>In Google Docs, open the Sermon Doc and choose <b>File → Download → Microsoft Word (.docx)</b>.</li>
         <li>Drop the downloaded file on this page, or click to choose it.</li>
-        <li>Check the Warnings and the Preview, then download the <code>.pro</code> file.</li>
-        <li>In ProPresenter, drag the <code>.pro</code> onto a playlist. If that doesn't import it, use <b>File → Import</b> first, then drag it into the playlist.</li>
+        <li>Set the Words per Slide and the pictures, check the Warnings and the Preview, then download the Presentation.</li>
+        <li>In ProPresenter, import the download, copy all its Slides and paste them into the Message Presentation. If dragging a <code>.proBundle</code> onto ProPresenter doesn't import it, use <b>File → Import</b>.</li>
       </ol>
 
       <div class="privacy">
@@ -67,6 +70,35 @@
           </div>
         </div>
 
+        <div class="settings glass" id="settings">
+          <div class="setting words-setting">
+            <label class="eyebrow" for="words-number">Words per Slide</label>
+            <div class="words-controls">
+              <input type="range" id="words-range" step="1" aria-label="Words per Slide" aria-describedby="words-hint">
+              <input type="number" id="words-number" step="1" inputmode="numeric" aria-describedby="words-hint">
+            </div>
+            <p class="setting-hint" id="words-hint">The most words on a Point Slide, or a Slide of a Passage without verse numbers, from <span id="words-min"></span> to <span id="words-max"></span>. Longer ones are split at sentence breaks; a Verse is always one Slide.</p>
+          </div>
+
+          <div class="picture-settings">
+            <div class="setting picture-setting" id="series-graphic-setting" data-role="seriesGraphic">
+              <h3 class="eyebrow" id="series-graphic-title">Series graphic</h3>
+              <p class="setting-hint" id="series-graphic-hint">The series title artwork, placed between Slides in the Preview.</p>
+              <input type="file" accept="image/*" hidden>
+            </div>
+            <div class="setting picture-setting" id="series-background-setting" data-role="seriesBackground">
+              <h3 class="eyebrow" id="series-background-title">Series background</h3>
+              <p class="setting-hint" id="series-background-hint">The text-free artwork, shown behind every Verse and Point Slide.</p>
+              <input type="file" accept="image/*" hidden>
+            </div>
+          </div>
+
+          <p class="message" id="picture-message" role="alert" hidden>
+            <svg aria-hidden="true"><use href="#icon-triangle"/></svg>
+            <span id="picture-message-text"></span>
+          </p>
+        </div>
+
         <div class="warnings" id="warnings" hidden>
           <h3 class="section-label"><span class="warning-badge" aria-hidden="true"><svg><use href="#icon-exclamation"/></svg></span><span id="warnings-title"></span></h3>
           <ul id="warnings-list"></ul>
@@ -77,10 +109,10 @@
 
         <div class="downloads glass">
           <div class="download-buttons">
-            <a class="button primary" id="download-pro" download><svg aria-hidden="true"><use href="#icon-download"/></svg>Download .pro</a>
+            <a class="button primary" id="download-pro" download><svg aria-hidden="true"><use href="#icon-download"/></svg><span id="download-pro-label">Download .pro</span></a>
             <a class="button secondary" id="download-text" download><svg aria-hidden="true"><use href="#icon-text"/></svg>Download plain-text backup</a>
           </div>
-          <p class="backup-note">Use the plain-text backup only if ProPresenter won't open the <code>.pro</code>: in ProPresenter choose <b>File → Import</b>, pick the <code>.txt</code>, and set <b>Slides delimited by: paragraph</b>.</p>
+          <p class="backup-note">Use the plain-text backup only if ProPresenter won't open the download: in ProPresenter choose <b>File → Import</b>, pick the <code>.txt</code>, and set <b>Slides delimited by: paragraph</b>.<span id="backup-leaves-out" hidden> The backup holds the text Slides only: the Series graphic and Series background are left out.</span></p>
         </div>
       </section>
     </main>

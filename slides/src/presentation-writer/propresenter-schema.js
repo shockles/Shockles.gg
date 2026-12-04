@@ -16,3 +16,4 @@ const root = protobuf.Root.fromJSON(schema);
 export const Presentation = root.lookupType('rv.data.Presentation');
 export const Cue = root.lookupType('rv.data.Cue');
 export const UUID = root.lookupType('rv.data.UUID');
+export const Action = root.lookupType('rv.data.Action');

@@ -38,6 +38,7 @@
   --on-warning-badge: #4A2410;
   --verse: #3CC0DA;
   --point: #CDE6E1;
+  --glow-brown-solid: #B06533;
 
   color: var(--text);
   background: var(--background);
@@ -131,6 +132,8 @@ main { width: 100%; max-width: 980px; padding: 26px 32px 120px; display: flex; f
 .button.primary { height: 44px; padding: 0 22px; font-size: 15px; color: var(--on-accent); background: linear-gradient(180deg, #4FD0E8, #3CC0DA); }
 .button.secondary { height: 44px; padding: 0 20px; font-size: 14px; color: var(--pill-text); background: var(--pill); box-shadow: inset 0 0 0 1px var(--pill-line); }
 .button.secondary:hover { box-shadow: inset 0 0 0 1px var(--pill-line), 0 0 18px var(--hover-glow); }
+.button.small { height: 30px; padding: 0 13px; font-size: 13px; gap: 6px; }
+.button.small svg { width: 14px; height: 14px; }
 
 /* A small capsule that looks like the app's "Choose…" button */
 .pill {
@@ -198,6 +201,36 @@ main { width: 100%; max-width: 980px; padding: 26px 32px 120px; display: flex; f
 .warning-badge { width: 20px; height: 20px; border-radius: 6px; display: inline-grid; place-items: center; background: var(--warning-badge); color: var(--on-warning-badge); }
 .warning-badge svg { width: 12px; height: 12px; }
 
+/* Settings card: Words per Slide and the two pictures, everything that changes the Preview */
+.settings { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; padding: 20px 22px; border-radius: 22px; }
+.setting { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.setting .eyebrow { margin: 0; font-size: 12px; font-weight: 300; }
+.setting-hint { margin: 0; font-size: 12.5px; color: var(--dim); }
+
+.words-controls { display: flex; align-items: center; gap: 14px; }
+#words-range { flex: 1; min-width: 0; height: 24px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+#words-range:focus-visible, #words-number:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+#words-number {
+  width: 76px; height: 36px; padding: 0 10px; border-radius: 10px; font: inherit; font-size: 16px; font-weight: 800;
+  text-align: center; color: var(--heading); background: var(--pill); border: 1px solid var(--pill-line);
+}
+
+.picture-settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+.picture-setting { padding: 14px; border-radius: 16px; background: var(--row); border: 1px solid var(--row-line); }
+.picture-body { display: flex; align-items: center; gap: 14px; margin-top: 6px; min-width: 0; }
+.picture-body > .button { align-self: flex-start; }
+.picture-details { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.picture-details p { margin: 0; }
+.picture-name { font-size: 13.5px; font-weight: 800; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picture-size { font-size: 12px; color: var(--dim); }
+.picture-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+
+/* A picture as it fills the screen: 16:9, cropped at the edges */
+.thumbnail {
+  flex: none; display: block; width: 128px; aspect-ratio: 16 / 9; object-fit: cover;
+  border-radius: 8px; background: rgba(0, 0, 0, .35); box-shadow: 0 0 0 1px var(--surface-line);
+}
+
 /* Preview: one row card per Slide, everything the Slide holds, line breaks kept */
 .slides { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .slide {
@@ -215,6 +248,25 @@ main { width: 100%; max-width: 980px; padding: 26px 32px 120px; display: flex; f
 .slide-text { font-size: 15.5px; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
 .slide-reference { font-size: 13px; font-weight: 800; color: var(--label); }
 .slide-warning { font-size: 12.5px; color: var(--warning-text); overflow-wrap: anywhere; }
+.slide.seriesGraphic { border-left-color: var(--glow-brown-solid); }
+.slide.seriesGraphic .slide-kind { color: var(--warning-text); }
+.slide-graphic { display: flex; align-items: center; gap: 14px; margin-top: 4px; }
+
+/* A graphic place with no Series graphic yet: a thin line with a small button on it */
+.graphic-place { position: relative; display: flex; justify-content: center; margin: -2px 0; }
+.graphic-place::before {
+  content: ""; position: absolute; left: 12px; right: 12px; top: 50%;
+  border-top: 1px dashed var(--row-line);
+}
+.add-graphic {
+  position: relative; display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 11px;
+  border: 0; border-radius: 999px; cursor: pointer; font: inherit; font-size: 12px; font-weight: 800;
+  color: var(--dim); background: var(--background); box-shadow: inset 0 0 0 1px var(--row-line);
+  transition: color .15s ease-out, box-shadow .15s ease-out;
+}
+.add-graphic svg { width: 12px; height: 12px; }
+.add-graphic:hover, .add-graphic:focus-visible { color: var(--label); box-shadow: inset 0 0 0 1px var(--selected-line), 0 0 14px var(--hover-glow); }
+.add-graphic:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .downloads { padding: 20px 22px; border-radius: 22px; }
 .download-buttons { display: flex; flex-wrap: wrap; gap: 10px; }

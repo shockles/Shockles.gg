@@ -9,14 +9,15 @@ const POINT_GROUP = 'Point';
 // A Word list label that is a number ("1.", "2)"), not a letter or bullet.
 const NUMBER_LABEL = /^\d+[.)]$/;
 
-// The most words a Point Slide holds before the Point is split.
-const MAX_WORDS = 40;
+// The Words per Slide: the range the page offers (min to max) and the value used when none is given.
+// The Slide maker itself takes any whole number.
+export const WORDS_PER_SLIDE = { min: 10, max: 100, default: 40 };
 
 /**
  * The Slides for one paragraph's Marked pieces, and their Warnings:
- * { slides, warnings }. A Point over MAX_WORDS is split at sentence breaks.
+ * { slides, warnings }. A Point over wordsPerSlide words is split at sentence breaks.
  */
-export function pointSlides(paragraph, pieces) {
+export function pointSlides(paragraph, pieces, wordsPerSlide) {
   let text = pointText(paragraph, pieces);
   // A list of passages from several books: one passage per line.
   const referenceList = referenceListLines(text);
@@ -27,18 +28,18 @@ export function pointSlides(paragraph, pieces) {
     addWarning(warnings, `The page couldn’t place the Marked text “${joinPieces(pieces)}” on a Slide: it has no words to show.`, []);
     return { slides: [], warnings };
   }
-  const slideSentences = splitIntoSlides(sentences(text));
+  const slideSentences = splitIntoSlides(sentences(text), wordsPerSlide);
   const slides = slideSentences.map((group) => slide('point', group.join('').trim(), POINT_GROUP));
   if (pieces.length > 1) {
     // Unmarked words sat between Marked ones; the guess is that the Marked parts belong together.
     addWarning(warnings, `Separate pieces of Marked text in one line were joined into one Point; check it reads right: “${excerpt(text)}”`, slides);
   }
   if (slides.length > 1) {
-    addWarning(warnings, `A long Point was split into ${slides.length} Slides at sentence breaks; check the breaks: “${excerpt(text)}”`, slides);
+    addWarning(warnings, `A long Point was split into ${slides.length} Slides at sentence breaks to fit ${wordsPerSlide} Words per Slide; check the breaks: “${excerpt(text)}”`, slides);
   }
   slideSentences.forEach((group, i) => {
-    if (group.length === 1 && wordCount(group[0]) > MAX_WORDS) {
-      addWarning(warnings, `A sentence of ${wordCount(group[0])} words is too long for one Slide but was kept whole: “${excerpt(group[0])}”`, [slides[i]]);
+    if (group.length === 1 && wordCount(group[0]) > wordsPerSlide) {
+      addWarning(warnings, `A sentence of ${wordCount(group[0])} words is over the ${wordsPerSlide} Words per Slide but was kept whole on one Slide: “${excerpt(group[0])}”`, [slides[i]]);
     }
   });
   return { slides, warnings };
@@ -59,9 +60,9 @@ function pointText(paragraph, pieces) {
   return joinPieces(pieces).replace(LEADING_BULLETS, '');
 }
 
-/** Long text split at sentence breaks into Slide texts, as a long Point is (one text when short). */
-export function sentenceSlides(text) {
-  return splitIntoSlides(sentences(text)).map((group) => group.join('').trim());
+/** Long text split at sentence breaks into Slide texts of at most wordsPerSlide words, as a long Point is (one text when short). */
+export function sentenceSlides(text, wordsPerSlide) {
+  return splitIntoSlides(sentences(text), wordsPerSlide).map((group) => group.join('').trim());
 }
 
 // A sentence ends at . ! or ?, perhaps followed by closing quotes or brackets,
@@ -105,19 +106,19 @@ function wordCount(text) {
 }
 
 /**
- * Groups the sentences into as few Slides as possible, each at most MAX_WORDS
+ * Groups the sentences into as few Slides as possible, each at most wordsPerSlide words
  * (a single longer sentence is allowed a Slide of its own), and among those
  * the most even split: the smallest sum of squared word counts.
  * Returns the groups of sentences, one per Slide.
  */
-function splitIntoSlides(sentenceList) {
+function splitIntoSlides(sentenceList, wordsPerSlide) {
   const words = sentenceList.map(wordCount);
   const count = words.length;
   const sum = (numbers) => numbers.reduce((total, number) => total + number, 0);
-  if (sum(words) <= MAX_WORDS || count <= 1) return [sentenceList];
+  if (sum(words) <= wordsPerSlide || count <= 1) return [sentenceList];
 
   const size = (i, j) => sum(words.slice(i, j));
-  const fits = (i, j) => j - i === 1 || size(i, j) <= MAX_WORDS;
+  const fits = (i, j) => j - i === 1 || size(i, j) <= wordsPerSlide;
   // cost[k][j]: the smallest sum of squares for the first j sentences in k Slides.
   // from[k][j]: where the last of those Slides starts.
   const cost = [[0, ...Array(count).fill(Infinity)]];

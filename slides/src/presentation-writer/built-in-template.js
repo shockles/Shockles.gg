@@ -18,7 +18,8 @@ const POINT_STYLE = { font: 'HelveticaNeue-Bold', family: 'Helvetica Neue', size
 let uuidCount = 0;
 const nextUuid = () => ({ string: `00000000-0000-4000-8000-${String(++uuidCount).padStart(12, '0')}` });
 
-const RECTANGLE = {
+// The path of a plain rectangle filling its element's bounds.
+export const RECTANGLE = {
   closed: true,
   shape: { type: 1 },
   points: [

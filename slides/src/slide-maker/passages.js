@@ -1,5 +1,5 @@
 // Passages: a Reference line plus the Marked paragraphs after it, one Verse Slide
-// per Verse, all grouped by the Reference, the Reference on the last Verse only.
+// per Verse, all grouped by the Reference, the Reference on the last Verse of each run (see endingRun).
 
 import {
   LEADING_BULLETS,
@@ -16,25 +16,29 @@ import {
 import { referenceBeforeVerse, referenceLine } from './bible-references.js';
 import { innerVerseNumber, leadingVerseNumber } from './verse-numbers.js';
 import { addWarning, slide } from './slides.js';
+import { graphicPlaceId } from './series-graphics.js';
 import { sentenceSlides } from './points.js';
 import { isCue } from './cues.js';
 
 /**
  * The Passage starting at paragraphs[start], or null when that paragraph isn't a
- * Reference line. Returns a run of it: { slides, warnings, next, reference, verses }, where next
- * is the index of the first paragraph after the run. Warnings about the Passage as a whole wait for
- * passageEndWarnings, because a Passage can pick up again later (see passageResumedAt).
+ * Reference line. Returns a run of it: { slides, warnings, next, reference, verses, places }, where
+ * next is the index of the first paragraph after the run and places[i] is the id of the graphic place
+ * before slides[i], or null where there is none (inside a Passage without verse numbers). Verses
+ * without verse numbers are split at sentence breaks into Slides of at most wordsPerSlide words.
+ * Warnings about the Passage as a whole wait for passageEndWarnings, because a Passage can pick up
+ * again later (see passageResumedAt).
  */
-export function passageAt(paragraphs, start) {
+export function passageAt(paragraphs, start, wordsPerSlide) {
   const paragraph = paragraphs[start];
   const reference = referenceLine(paragraph);
-  if (reference) return passageRun(paragraphs, start + 1, colorOf(paragraph), reference);
+  if (reference) return passageRun(paragraphs, start + 1, colorOf(paragraph), reference, wordsPerSlide);
   // A Reference that goes straight on into its first Verse on the same line.
   if (!markedPieces(paragraph).length || isNumberedPoint(paragraph)) return null;
   const { text, joined } = passageText(paragraph);
   const sameLine = referenceBeforeVerse(text);
   if (!sameLine) return null;
-  return passageRun(paragraphs, start + 1, colorOf(paragraph), sameLine.reference, { text: sameLine.rest, joined });
+  return passageRun(paragraphs, start + 1, colorOf(paragraph), sameLine.reference, wordsPerSlide, { text: sameLine.rest, joined, paragraph: start });
 }
 
 /**
@@ -43,7 +47,7 @@ export function passageAt(paragraphs, start) {
  * Reference, whatever its color. passage is { reference, verses } so far. Returns a run, as
  * passageAt does.
  */
-export function passageResumedAt(paragraphs, start, passage) {
+export function passageResumedAt(paragraphs, start, passage, wordsPerSlide) {
   const paragraph = paragraphs[start];
   const { reference } = passage;
   if (reference.start === null || reference.chapterBreaks > 0) return null;
@@ -54,7 +58,7 @@ export function passageResumedAt(paragraphs, start, passage) {
   if (passage.verses.length && passage.verses.every((verse) => verse.number === null)) return null;
   const last = passage.verses.findLast((verse) => verse.number !== null)?.number ?? reference.start - 1;
   if (leading.number <= last || leading.number > reference.end || inSkippedGap(leading.number, reference)) return null;
-  return passageRun(paragraphs, start, colorOf(paragraph), reference);
+  return passageRun(paragraphs, start, colorOf(paragraph), reference, wordsPerSlide);
 }
 
 // Whether a verse number falls between the pieces of a Reference with semicolons ("9" in
@@ -63,15 +67,27 @@ function inSkippedGap(number, { skips }) {
   return Object.entries(skips).some(([before, after]) => number > Number(before) && number < after);
 }
 
-/** The Warnings about a whole Passage, once it is over: its Verses against its Reference's range. */
-export function passageEndWarnings({ reference, verses }) {
-  return passageWarnings(verses, reference);
+/**
+ * The Warnings about a whole Passage, once it is over: its Verses against its Reference's range.
+ * wordsPerSlide is the Words per Slide its runs were split by.
+ */
+export function passageEndWarnings({ reference, verses }, wordsPerSlide) {
+  return passageWarnings(verses, reference, wordsPerSlide);
+}
+
+/**
+ * A Passage's Verse Slide as it is when it ends a run of the Passage: carrying the Reference, which
+ * its group already names. A run ends where the Passage stops for speaker notes or a Series graphic,
+ * or is over. The one place this rule lives.
+ */
+export function endingRun(verseSlide) {
+  return { ...verseSlide, reference: verseSlide.group };
 }
 
 // One run of a Passage: the paragraphs from `from` on that carry it, one Verse Slide per Verse,
-// the Reference on the run's last Verse.
+// the run's last Verse ending it (see endingRun).
 // firstText, when given, is the start of the run's first Verse from the Reference's own line.
-function passageRun(paragraphs, from, color, reference, firstText = null) {
+function passageRun(paragraphs, from, color, reference, wordsPerSlide, firstText = null) {
   let next = from;
   const texts = firstText ? [firstText] : [];
   let afterBlank = false;
@@ -86,25 +102,38 @@ function passageRun(paragraphs, from, color, reference, firstText = null) {
     // After a blank line, only a new verse number carries the Passage on: unnumbered text there is
     // a Point, not more of the last Verse. Before the first Verse a blank line changes nothing.
     if (afterBlank && texts.length && !leadingVerseNumber(text.text)) break;
-    texts.push(text);
+    texts.push({ ...text, paragraph: next });
     afterBlank = false;
   }
 
   let verses = splitVerses(texts, reference);
+  let places = verseGraphicPlaces(verses);
   if (verses.length === 1 && verses[0].number === null && !isSingleVerse(reference)) {
     // Several verses with no verse numbers at all: split at sentence breaks like a long Point.
-    verses = sentenceSlides(verses[0].text).map((text) => ({ ...verses[0], text }));
+    verses = sentenceSlides(verses[0].text, wordsPerSlide).map((text) => ({ ...verses[0], text }));
+    // Its one graphic place is before its first Slide: its sentence breaks move with the Words per Slide.
+    places = verses.map((_, i) => (i === 0 ? places[0] : null));
   }
-  const slides = verses.map((verse, i) =>
-    slide('verse', verse.text, reference.display, i === verses.length - 1 ? reference.display : null),
-  );
+  const slides = verses.map((verse, i) => {
+    const verseSlide = slide('verse', verse.text, reference.display);
+    return i === verses.length - 1 ? endingRun(verseSlide) : verseSlide;
+  });
   const warnings = [];
   for (const text of texts.filter((t) => t.joined)) {
     // Unmarked words sat between Marked ones; the guess is that the Marked parts belong together.
     const concerned = slides.filter((_, i) => verses[i].from.includes(text));
     addWarning(warnings, `Separate pieces of Marked text in one line were joined into one Verse; check it reads right: “${excerpt(text.text)}”`, concerned);
   }
-  return { slides, warnings, next, reference, verses };
+  return { slides, warnings, next, reference, verses, places };
+}
+
+// The graphic place before each Verse, named by the paragraph the Verse starts in and how many
+// Verses start earlier in that paragraph.
+function verseGraphicPlaces(verses) {
+  return verses.map((verse, i) => {
+    const earlierInParagraph = verses.slice(0, i).filter((earlier) => earlier.from[0] === verse.from[0]).length;
+    return graphicPlaceId(verse.from[0].paragraph, earlierInParagraph);
+  });
 }
 
 // A Reference naming one verse ("Joshua 1:8"), which is one Slide however long.
@@ -113,13 +142,13 @@ function isSingleVerse({ start, end, chapterBreaks }) {
 }
 
 // Warnings when the Verses found don't match the Reference's range.
-function passageWarnings(verses, reference) {
+function passageWarnings(verses, reference, wordsPerSlide) {
   const { display, start, end, chapterBreaks } = reference;
   if (!verses.length) return [`${display} has no Verses after it.`];
   if (verses.every((verse) => verse.number === null)) {
     const severalVerses = start !== null && (end > start || chapterBreaks > 0);
     if (verses.length > 1) {
-      return [`${display}: the doc has no verse numbers, so the Passage was split into ${verses.length} Slides at sentence breaks; check the breaks.`];
+      return [`${display}: the doc has no verse numbers, so the Passage was split into ${verses.length} Slides at sentence breaks to fit ${wordsPerSlide} Words per Slide; check the breaks.`];
     }
     return severalVerses ? [`${display}: the doc has no verse numbers, so the Passage is one Slide.`] : [];
   }
