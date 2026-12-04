@@ -1,9 +1,9 @@
 // Loose verses: a Marked paragraph that starts with a verse number but isn't in
-// a Passage, such as a verse quoted again in a bulleted list. One Verse Slide,
-// no Reference, one Warning.
+// a Passage, such as a verse quoted again in a bulleted list. One Verse Slide per
+// verse in it ("19 … 20 …"), no Reference, one Warning each.
 
-import { LEADING_BULLETS, excerpt, isNumberedPoint, joinPieces, tidyLines } from './marked-text.js';
-import { leadingVerseNumber } from './verse-numbers.js';
+import { LEADING_BULLETS, excerpt, isNumberedPoint, joinPieces, tidyLines, tidyVerseText } from './marked-text.js';
+import { innerVerseNumber, leadingVerseNumber } from './verse-numbers.js';
 import { addWarning, slide } from './slides.js';
 
 const LOOSE_VERSE_GROUP = 'Verse';
@@ -16,14 +16,33 @@ export function looseVerseAt(paragraph, pieces) {
   if (isNumberedPoint(paragraph)) return null;
   const leading = leadingVerseNumber(joinPieces(pieces).replace(LEADING_BULLETS, ''));
   if (!leading) return null;
-  const text = tidyLines(leading.rest);
-  if (!text) return null;
-  const slides = [slide('verse', text, LOOSE_VERSE_GROUP)];
+  const verses = splitAtNextNumbers(leading.number, leading.rest).filter((verse) => verse.text);
+  if (!verses.length) return null;
+  const slides = [];
   const warnings = [];
-  addWarning(
-    warnings,
-    `A Loose verse (${leading.number}) with no Reference line above it got a Slide with no Reference; check it: “${excerpt(text)}”`,
-    slides,
-  );
+  for (const verse of verses) {
+    const made = slide('verse', verse.text, LOOSE_VERSE_GROUP);
+    slides.push(made);
+    addWarning(
+      warnings,
+      `A Loose verse (${verse.number}) with no Reference line above it got a Slide with no Reference; check it: “${excerpt(verse.text)}”`,
+      [made],
+    );
+  }
   return { slides, warnings };
+}
+
+// The verses in text that starts with verse `number`: each next number found in turn starts a new one.
+function splitAtNextNumbers(number, text) {
+  const verses = [];
+  let rest = text;
+  for (;;) {
+    const inner = innerVerseNumber(rest, number + 1);
+    if (!inner) break;
+    verses.push({ number, text: tidyVerseText(tidyLines(rest.slice(0, inner.match.index))) });
+    number = inner.number;
+    rest = rest.slice(inner.match.index + inner.match[0].length);
+  }
+  verses.push({ number, text: tidyVerseText(tidyLines(rest)) });
+  return verses;
 }

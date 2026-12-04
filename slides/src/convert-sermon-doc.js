@@ -5,10 +5,10 @@
 // docxBytes, templateBytes: Uint8Array or ArrayBuffer. templateBytes is the Template .pro; without
 //           it the plain built-in design is used (see presentation-writer/pro-file.js for which
 //           Template slide is the Verse design and which the Point design).
-// fileName: the dropped file's name, used for the Presentation's name when the doc's first line
-//           isn't "Series; Message" but the file name is (Google Docs names downloads after the doc)
+// fileName: the dropped file's name, which names the Presentation (Google Docs names downloads
+//           after the doc); without it, or when it is generic ("document"), the first line does
 // name:     the Presentation's name (see presentationName in slide-maker/index.js)
-// slides:   [{ kind: 'verse' | 'point', text, reference, group, warnings }], in doc order
+// slides:   the Slides in doc order (their shape: see slide-maker/slides.js)
 // warnings: every Warning, as plain strings
 // pro:      the ProPresenter .pro bytes (Uint8Array)
 // text:     the plain-text backup for ProPresenter's text import

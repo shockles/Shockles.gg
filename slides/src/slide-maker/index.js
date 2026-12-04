@@ -2,15 +2,16 @@
 // its Slides in doc order and its Warnings. It knows nothing about ProPresenter.
 //
 // makeSlides(paragraphs, { fileName }?) returns { name, slides, warnings }:
-//   slide:    { kind: 'verse' | 'point', text, reference, group, warnings }
-//               text keeps line breaks ('\n'); reference is null except on a
-//               Passage's last Verse; warnings are the Warnings about this Slide
+//   slides:   the Slides in doc order (their shape: see slides.js)
 //   warnings: every Warning (plain strings), each also on the Slides it concerns
 
 import { markedPieces, paragraphText } from './marked-text.js';
 import { pointSlides } from './points.js';
-import { passageAt } from './passages.js';
+import { passageAt, passageEndWarnings, passageResumedAt } from './passages.js';
+import { addWarning } from './slides.js';
 import { looseVerseAt } from './loose-verses.js';
+import { cueAt } from './cues.js';
+import { labelAt } from './labels.js';
 
 export function makeSlides(paragraphs, { fileName } = {}) {
   const slides = [];
@@ -19,33 +20,78 @@ export function makeSlides(paragraphs, { fileName } = {}) {
     slides.push(...made.slides);
     warnings.push(...made.warnings);
   };
+  // The most recent Passage, which later verses can still pick up: { reference, verses, slides,
+  // warningsAt }, warningsAt being where its whole-Passage Warnings go in the list.
+  let passage = null;
+  const addRun = (run) => {
+    add(run);
+    passage.verses.push(...run.verses);
+    passage.slides.push(...run.slides);
+    passage.warningsAt = warnings.length;
+  };
+  const endPassage = () => {
+    if (!passage) return;
+    const ended = [];
+    for (const warning of passageEndWarnings(passage)) addWarning(ended, warning, passage.slides);
+    warnings.splice(passage.warningsAt, 0, ...ended);
+    passage = null;
+  };
+
+  // Whether paragraphs[j] will be a Point, for a Label before it.
+  const isPointAt = (j) => {
+    const pieces = markedPieces(paragraphs[j]);
+    if (!pieces.length || passageAt(paragraphs, j) || (passage && passageResumedAt(paragraphs, j, passage))) return false;
+    return !cueAt(pieces) && !looseVerseAt(paragraphs[j], pieces);
+  };
+  // A Label waiting to go on the next Point's first Slide: { text, paragraph, pieces }.
+  let pendingLabel = null;
+
   for (let i = 0; i < paragraphs.length; i++) {
-    const passage = passageAt(paragraphs, i);
-    if (passage) {
-      add(passage);
-      i = passage.next - 1;
+    const started = passageAt(paragraphs, i);
+    if (started) {
+      endPassage();
+      passage = { reference: started.reference, verses: [], slides: [] };
+      addRun(started);
+      i = started.next - 1;
+      continue;
+    }
+    const resumed = passage && passageResumedAt(paragraphs, i, passage);
+    if (resumed) {
+      addRun(resumed);
+      i = resumed.next - 1;
       continue;
     }
     const pieces = markedPieces(paragraphs[i]);
-    if (pieces.length) add(looseVerseAt(paragraphs[i], pieces) ?? pointSlides(paragraphs[i], pieces));
+    if (!pieces.length) continue;
+    const notPoint = cueAt(pieces) ?? looseVerseAt(paragraphs[i], pieces);
+    if (notPoint) {
+      add(notPoint);
+      continue;
+    }
+    const label = labelAt(paragraphs, i, pieces, isPointAt);
+    if (label) {
+      pendingLabel = { text: label, paragraph: paragraphs[i], pieces };
+      continue;
+    }
+    const point = pointSlides(paragraphs[i], pieces);
+    if (pendingLabel && point.slides.length) point.slides[0].text = `${pendingLabel.text}\n${point.slides[0].text}`;
+    // A Point with nothing to show can't carry its Label, so the Label gets its own Slide.
+    else if (pendingLabel) add(pointSlides(pendingLabel.paragraph, pendingLabel.pieces));
+    pendingLabel = null;
+    add(point);
   }
+  endPassage();
   return { name: presentationName(paragraphs, fileName), slides, warnings };
 }
 
 // The name a Presentation gets when its Sermon Doc has no text at all.
 const UNNAMED = 'Sermon';
 
-// A Sermon Doc's name reads "Series; Message" ("Fire; Gospel"). Some docs put
-// it on the first line; others split it over two lines ("Momentum", "Move"),
-// and then only the file name, which Google Docs takes from the doc's name,
-// still holds it whole. So: the first line when it reads "Series; Message",
-// else the file name when it does, else the first line.
+// The Sermon Doc's name is the Google Doc's name, which the downloaded file carries; its first line
+// is often a heading or a Reference instead. So: the file name, unless there is none or it is a
+// generic one, and then the first line.
 function presentationName(paragraphs, fileName) {
-  const line = firstLine(paragraphs);
-  if (line && isSeriesAndMessage(line)) return line;
-  const fromFile = nameFromFile(fileName);
-  if (fromFile && isSeriesAndMessage(fromFile)) return fromFile;
-  return line ?? UNNAMED;
+  return nameFromFile(fileName) ?? firstLine(paragraphs) ?? UNNAMED;
 }
 
 // The Sermon Doc's first non-empty line, Marked or not.
@@ -57,12 +103,17 @@ function firstLine(paragraphs) {
   return null;
 }
 
-function isSeriesAndMessage(text) {
-  return /\S\s*;\s*\S/.test(text);
-}
+// File names that say nothing about the sermon.
+const GENERIC_NAMES = /^(?:document|untitled document|untitled)$/i;
 
-// "Momentum; Move (1).docx" -> "Momentum; Move": no extension, no browser copy number.
+// "Fire_ Spirit (1).docx" -> "Fire: Spirit": no extension, no browser copy number, and the ": " that
+// Google Docs writes as "_ " in file names put back (other underscores stay). Null for no name or a generic one.
 function nameFromFile(fileName) {
   if (!fileName) return null;
-  return fileName.replace(/\.docx$/i, '').replace(/\s*\(\d+\)$/, '').trim() || null;
+  const name = fileName
+    .replace(/\.docx$/i, '')
+    .replace(/\s*\(\d+\)$/, '')
+    .replace(/_ /g, ': ')
+    .trim();
+  return name && !GENERIC_NAMES.test(name) ? name : null;
 }

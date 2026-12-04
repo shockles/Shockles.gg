@@ -9,8 +9,12 @@ const WHITE = 'FFFFFF';
 // so it doesn't count.
 export function isMarked(run) {
   const colored = run.color !== null && run.color !== BLACK;
-  const highlighted = run.highlight !== null && run.highlight !== WHITE;
-  return colored || highlighted;
+  return colored || visibleHighlight(run) !== null;
+}
+
+/** A run's highlight color, or null when it has none or only a white one, which shows nothing. */
+export function visibleHighlight(run) {
+  return run.highlight === WHITE ? null : run.highlight;
 }
 
 /**
@@ -42,6 +46,23 @@ export function markedPieces(paragraph) {
   return pieces
     .map((piece) => ({ text: piece.runs.map((run) => run.text).join('').trim(), runs: piece.runs }))
     .filter((piece) => piece.text !== '');
+}
+
+/**
+ * The color of a paragraph's Marked text from character `offset` on, as one key covering text color
+ * and highlight, or 'mixed' when it has more than one.
+ */
+export function markedColor(paragraph, offset = 0) {
+  const colors = new Set();
+  let start = 0;
+  for (const run of paragraph.runs) {
+    const end = start + run.text.length;
+    if (end > offset && isMarked(run) && run.text.slice(Math.max(0, offset - start)).trim() !== '') {
+      colors.add(`${run.color ?? ''}/${visibleHighlight(run) ?? ''}`);
+    }
+    start = end;
+  }
+  return colors.size === 1 ? [...colors][0] : 'mixed';
 }
 
 /** The pieces' text joined with a space into one piece of text. */
@@ -83,6 +104,22 @@ export function tidyLines(text) {
     .map((line) => line.trim())
     .filter(Boolean)
     .join('\n');
+}
+
+/**
+ * Verse text with the glitches that pasting from Bible Gateway leaves tidied: its footnote markers
+ * ("[c]", "[ab]") removed, but not other bracketed words ("[is]"); missing spaces put back after a
+ * sentence's end before a capital or an opening quote ("nature.For"), after , ; or : before a letter
+ * or an opening quote ("me,it"), and between a closing and an opening quote ("night.”“Tell"); and
+ * runs of spaces made one. Numbers ("1,000", "3:16") are never changed.
+ */
+export function tidyVerseText(text) {
+  return text
+    .replace(/ ?\[(?:[a-z]|a[a-z])\]/g, '')
+    .replace(/([.?!][”’"')\]]*)(?=[\p{Lu}“‘])/gu, '$1 ')
+    .replace(/([,;:])(?=[\p{L}“‘])/gu, '$1 ')
+    .replace(/([”’])(?=[“‘])/g, '$1 ')
+    .replace(/ {2,}/g, ' ');
 }
 
 /** The first few words of some text, to say which text a Warning is about. */

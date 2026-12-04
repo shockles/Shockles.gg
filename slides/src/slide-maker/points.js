@@ -2,7 +2,7 @@
 
 import { LEADING_BULLETS, TYPED_NUMBER, allMarkedFrom, excerpt, joinPieces, paragraphText } from './marked-text.js';
 import { addWarning, slide } from './slides.js';
-import { isBookName } from './bible-references.js';
+import { isBookName, referenceListLines } from './bible-references.js';
 
 const POINT_GROUP = 'Point';
 
@@ -17,7 +17,10 @@ const MAX_WORDS = 40;
  * { slides, warnings }. A Point over MAX_WORDS is split at sentence breaks.
  */
 export function pointSlides(paragraph, pieces) {
-  const text = pointText(paragraph, pieces);
+  let text = pointText(paragraph, pieces);
+  // A list of passages from several books: one passage per line.
+  const referenceList = referenceListLines(text);
+  if (referenceList) text = referenceList.join('\n');
   const warnings = [];
   if (text.trim() === '') {
     // Only bullet dashes were Marked: say so, so nothing colored silently disappears.
@@ -54,6 +57,11 @@ function pointText(paragraph, pieces) {
     return `${label} ${whole.trim()}`;
   }
   return joinPieces(pieces).replace(LEADING_BULLETS, '');
+}
+
+/** Long text split at sentence breaks into Slide texts, as a long Point is (one text when short). */
+export function sentenceSlides(text) {
+  return splitIntoSlides(sentences(text)).map((group) => group.join('').trim());
 }
 
 // A sentence ends at . ! or ?, perhaps followed by closing quotes or brackets,

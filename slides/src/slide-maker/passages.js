@@ -5,29 +5,75 @@ import {
   LEADING_BULLETS,
   allMarkedFrom,
   excerpt,
-  isMarked,
   isNumberedPoint,
   joinPieces,
+  markedColor,
   markedPieces,
   paragraphText,
   tidyLines,
+  tidyVerseText,
 } from './marked-text.js';
-import { referenceLine } from './bible-references.js';
+import { referenceBeforeVerse, referenceLine } from './bible-references.js';
 import { innerVerseNumber, leadingVerseNumber } from './verse-numbers.js';
 import { addWarning, slide } from './slides.js';
+import { sentenceSlides } from './points.js';
+import { isCue } from './cues.js';
 
 /**
  * The Passage starting at paragraphs[start], or null when that paragraph isn't a
- * Reference line. Returns { slides, warnings, next }, where next is the index of
- * the first paragraph after the Passage.
+ * Reference line. Returns a run of it: { slides, warnings, next, reference, verses }, where next
+ * is the index of the first paragraph after the run. Warnings about the Passage as a whole wait for
+ * passageEndWarnings, because a Passage can pick up again later (see passageResumedAt).
  */
 export function passageAt(paragraphs, start) {
-  const reference = referenceLine(paragraphs[start]);
-  if (!reference) return null;
+  const paragraph = paragraphs[start];
+  const reference = referenceLine(paragraph);
+  if (reference) return passageRun(paragraphs, start + 1, colorOf(paragraph), reference);
+  // A Reference that goes straight on into its first Verse on the same line.
+  if (!markedPieces(paragraph).length || isNumberedPoint(paragraph)) return null;
+  const { text, joined } = passageText(paragraph);
+  const sameLine = referenceBeforeVerse(text);
+  if (!sameLine) return null;
+  return passageRun(paragraphs, start + 1, colorOf(paragraph), sameLine.reference, { text: sameLine.rest, joined });
+}
 
-  const color = colorOf(paragraphs[start]);
-  let next = start + 1;
-  const texts = [];
+/**
+ * The Passage picking up again at paragraphs[start] after speaker notes, or null. It does when the
+ * paragraph starts with a verse number higher than the Passage's last Verse and inside its
+ * Reference, whatever its color. passage is { reference, verses } so far. Returns a run, as
+ * passageAt does.
+ */
+export function passageResumedAt(paragraphs, start, passage) {
+  const paragraph = paragraphs[start];
+  const { reference } = passage;
+  if (reference.start === null || reference.chapterBreaks > 0) return null;
+  if (!markedPieces(paragraph).length || referenceLine(paragraph) || isNumberedPoint(paragraph)) return null;
+  const leading = leadingVerseNumber(passageText(paragraph).text);
+  if (!leading) return null;
+  // A Passage written without verse numbers already covers its whole Reference.
+  if (passage.verses.length && passage.verses.every((verse) => verse.number === null)) return null;
+  const last = passage.verses.findLast((verse) => verse.number !== null)?.number ?? reference.start - 1;
+  if (leading.number <= last || leading.number > reference.end || inSkippedGap(leading.number, reference)) return null;
+  return passageRun(paragraphs, start, colorOf(paragraph), reference);
+}
+
+// Whether a verse number falls between the pieces of a Reference with semicolons ("9" in
+// "John 16:7; 12-13").
+function inSkippedGap(number, { skips }) {
+  return Object.entries(skips).some(([before, after]) => number > Number(before) && number < after);
+}
+
+/** The Warnings about a whole Passage, once it is over: its Verses against its Reference's range. */
+export function passageEndWarnings({ reference, verses }) {
+  return passageWarnings(verses, reference);
+}
+
+// One run of a Passage: the paragraphs from `from` on that carry it, one Verse Slide per Verse,
+// the Reference on the run's last Verse.
+// firstText, when given, is the start of the run's first Verse from the Reference's own line.
+function passageRun(paragraphs, from, color, reference, firstText = null) {
+  let next = from;
+  const texts = firstText ? [firstText] : [];
   let afterBlank = false;
   for (; next < paragraphs.length; next++) {
     const paragraph = paragraphs[next];
@@ -44,7 +90,11 @@ export function passageAt(paragraphs, start) {
     afterBlank = false;
   }
 
-  const verses = splitVerses(texts, reference);
+  let verses = splitVerses(texts, reference);
+  if (verses.length === 1 && verses[0].number === null && !isSingleVerse(reference)) {
+    // Several verses with no verse numbers at all: split at sentence breaks like a long Point.
+    verses = sentenceSlides(verses[0].text).map((text) => ({ ...verses[0], text }));
+  }
   const slides = verses.map((verse, i) =>
     slide('verse', verse.text, reference.display, i === verses.length - 1 ? reference.display : null),
   );
@@ -54,8 +104,12 @@ export function passageAt(paragraphs, start) {
     const concerned = slides.filter((_, i) => verses[i].from.includes(text));
     addWarning(warnings, `Separate pieces of Marked text in one line were joined into one Verse; check it reads right: “${excerpt(text.text)}”`, concerned);
   }
-  for (const warning of passageWarnings(verses, reference)) addWarning(warnings, warning, slides);
-  return { slides, warnings, next };
+  return { slides, warnings, next, reference, verses };
+}
+
+// A Reference naming one verse ("Joshua 1:8"), which is one Slide however long.
+function isSingleVerse({ start, end, chapterBreaks }) {
+  return start !== null && end === start && chapterBreaks === 0;
 }
 
 // Warnings when the Verses found don't match the Reference's range.
@@ -64,6 +118,9 @@ function passageWarnings(verses, reference) {
   if (!verses.length) return [`${display} has no Verses after it.`];
   if (verses.every((verse) => verse.number === null)) {
     const severalVerses = start !== null && (end > start || chapterBreaks > 0);
+    if (verses.length > 1) {
+      return [`${display}: the doc has no verse numbers, so the Passage was split into ${verses.length} Slides at sentence breaks; check the breaks.`];
+    }
     return severalVerses ? [`${display}: the doc has no verse numbers, so the Passage is one Slide.`] : [];
   }
   if (start === null) return []; // chapter-only: no range to compare with
@@ -74,11 +131,12 @@ function passageWarnings(verses, reference) {
 
 // Whether verse numbers run from the Reference's first verse to its last, one at a time, starting
 // again at 1 at each new chapter of a Reference across chapters ("John 3:36-4:2": 36, 1, 2).
-function matchesRange(numbers, { start, end, chapterBreaks }) {
+// A Reference with semicolons jumps from each piece to the next ("John 16:7; 12-13": 7, 12, 13).
+function matchesRange(numbers, { start, end, chapterBreaks, skips }) {
   if (numbers[0] !== start || numbers.at(-1) !== end) return false;
   let breaks = 0;
   for (let i = 1; i < numbers.length; i++) {
-    if (numbers[i] === numbers[i - 1] + 1) continue;
+    if (numbers[i] === numbers[i - 1] + 1 || numbers[i] === skips[numbers[i - 1]]) continue;
     if (numbers[i] === 1 && breaks < chapterBreaks) breaks++;
     else return false;
   }
@@ -93,12 +151,13 @@ function isBlank(paragraph) {
   return paragraphText(paragraph).trim() === '';
 }
 
-// The paragraph is Marked text in the Passage's color, and isn't a Reference line
-// or a numbered Point.
+// The paragraph is Marked text in the Passage's color, and isn't a Cue and doesn't start another
+// Passage or a numbered Point.
 function continuesPassage(paragraph, color) {
-  if (!markedPieces(paragraph).length) return false;
+  const pieces = markedPieces(paragraph);
+  if (!pieces.length || isCue(pieces)) return false;
   if (colorOf(paragraph) !== color) return false;
-  if (referenceLine(paragraph)) return false;
+  if (referenceLine(paragraph) || referenceBeforeVerse(passageText(paragraph).text)) return false;
   if (isNumberedPoint(paragraph)) return false;
   return true;
 }
@@ -145,17 +204,7 @@ function verseTextStart(paragraph) {
 // The color of a paragraph's Marked text, or 'mixed' when it has more than one. A leading verse
 // number doesn't count: it is often in another shade, or not colored at all.
 function colorOf(paragraph) {
-  const verseStart = verseTextStart(paragraph);
-  const colors = new Set();
-  let start = 0;
-  for (const run of paragraph.runs) {
-    const end = start + run.text.length;
-    if (end > verseStart && isMarked(run) && run.text.slice(Math.max(0, verseStart - start)).trim() !== '') {
-      colors.add(`${run.color ?? ''}/${run.highlight ?? ''}`);
-    }
-    start = end;
-  }
-  return colors.size === 1 ? [...colors][0] : 'mixed';
+  return markedColor(paragraph, verseTextStart(paragraph));
 }
 
 // --- Verses ---
@@ -186,7 +235,9 @@ function splitVerses(texts, reference) {
     // verse 1 when the Reference goes on into another chapter.
     for (;;) {
       const current = verses.at(-1);
-      const expected = [(current.number ?? reference.start ?? 1) + 1];
+      const number = current.number ?? reference.start ?? 1;
+      const expected = [number + 1];
+      if (reference.skips[number]) expected.push(reference.skips[number]);
       if (chapterBreaks < reference.chapterBreaks) expected.push(1);
       const inner = expected
         .map((number) => innerVerseNumber(rest, number))
@@ -201,5 +252,5 @@ function splitVerses(texts, reference) {
     verses.at(-1).text += rest;
     for (const verse of verses.slice(firstVerse)) verse.from.push(entry);
   }
-  return verses.map((verse) => ({ ...verse, text: tidyLines(verse.text) }));
+  return verses.map((verse) => ({ ...verse, text: tidyVerseText(tidyLines(verse.text)) }));
 }
