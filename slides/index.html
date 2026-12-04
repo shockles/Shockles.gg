@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sermon Slides</title>
+  <link rel="stylesheet" href="page.css">
+  <script type="module" src="src/page.js"></script>
+</head>
+<body>
+  <div class="backdrop" aria-hidden="true"></div>
+
+  <!-- Icons, SF Symbols-style. Every use is decorative, so each <svg> that shows one is aria-hidden. -->
+  <svg class="icon-sprite" aria-hidden="true">
+    <symbol id="icon-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
+    <symbol id="icon-doc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></symbol>
+    <symbol id="icon-text" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 6h14M5 11h14M5 16h9"/></symbol>
+    <symbol id="icon-exclamation" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 7v6M12 17h.01"/></symbol>
+    <symbol id="icon-triangle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></symbol>
+  </svg>
+
+  <div class="shell">
+    <aside class="sidebar">
+      <img class="logo" src="images/impact-logo-white.png" alt="Impact Church">
+
+      <h2 class="section-label">How it works</h2>
+      <ol class="steps">
+        <li>In Google Docs, open the Sermon Doc and choose <b>File → Download → Microsoft Word (.docx)</b>.</li>
+        <li>Drop the downloaded file on this page, or click to choose it.</li>
+        <li>Check the Warnings and the Preview, then download the <code>.pro</code> file.</li>
+        <li>In ProPresenter, drag the <code>.pro</code> onto a playlist. If that doesn't import it, use <b>File → Import</b> first, then drag it into the playlist.</li>
+      </ol>
+
+      <div class="privacy">
+        <span class="dot" aria-hidden="true"></span>
+        <div><strong>Stays on this computer</strong>Everything happens in this browser: the doc is never uploaded.</div>
+      </div>
+    </aside>
+
+    <main>
+      <h1 class="page-title">Sermon Slides</h1>
+      <p class="intro">Turns a color-coded Sermon Doc into a ProPresenter Presentation.</p>
+
+      <label class="drop glass" id="drop">
+        <input type="file" id="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+        <svg class="drop-icon" aria-hidden="true"><use href="#icon-download"/></svg>
+        <span class="drop-title">Drop the Sermon Doc (.docx) here</span>
+        <span class="drop-hint">or click to choose it</span>
+        <span class="drop-where">In Google Docs:
+          <span class="menu-item">File</span>›<span class="menu-item">Download</span>›<span class="menu-item">Microsoft Word (.docx)</span>
+        </span>
+        <span class="pill" aria-hidden="true">Choose File…</span>
+      </label>
+      <noscript><p class="message">This page needs JavaScript turned on.</p></noscript>
+
+      <p class="message" id="message" role="alert" hidden>
+        <svg aria-hidden="true"><use href="#icon-triangle"/></svg>
+        <span id="message-text"></span>
+      </p>
+
+      <section id="result" aria-live="polite" hidden>
+        <div class="name-card glass">
+          <svg aria-hidden="true"><use href="#icon-doc"/></svg>
+          <div>
+            <p class="eyebrow">Presentation</p>
+            <h2 id="name"></h2>
+          </div>
+        </div>
+
+        <div class="warnings" id="warnings" hidden>
+          <h3 class="section-label"><span class="warning-badge" aria-hidden="true"><svg><use href="#icon-exclamation"/></svg></span><span id="warnings-title"></span></h3>
+          <ul id="warnings-list"></ul>
+        </div>
+
+        <h3 class="section-label" id="preview-title"></h3>
+        <ol class="slides" id="slides" aria-labelledby="preview-title"></ol>
+
+        <div class="downloads glass">
+          <div class="download-buttons">
+            <a class="button primary" id="download-pro" download><svg aria-hidden="true"><use href="#icon-download"/></svg>Download .pro</a>
+            <a class="button secondary" id="download-text" download><svg aria-hidden="true"><use href="#icon-text"/></svg>Download plain-text backup</a>
+          </div>
+          <p class="backup-note">Use the plain-text backup only if ProPresenter won't open the <code>.pro</code>: in ProPresenter choose <b>File → Import</b>, pick the <code>.txt</code>, and set <b>Slides delimited by: paragraph</b>.</p>
+        </div>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

@@ -1,0 +1,180 @@
+// The ProPresenter .pro file: the Presentation's Slides, each copying its design from the Template.
+//
+// writeProFile({ name, slides }, templateBytes?) returns the .pro bytes (Uint8Array).
+// templateBytes is a Template .pro exported from ProPresenter; without one, the plain built-in
+// design is used. A .pro is a protobuf rv.data.Presentation (see docs/adr/0001-…).
+//
+// Groups come from groupSlides (groups.js), shared with the plain-text backup.
+
+import { Presentation, Cue, UUID } from './propresenter-schema.js';
+import { BUILT_IN_DESIGNS, BUILT_IN_TEMPLATE } from './built-in-template.js';
+import { plainRtf, replaceRtfText } from './rtf.js';
+import { groupSlides } from './groups.js';
+
+// WHICH TEMPLATE SLIDE IS WHICH DESIGN. Set this when the church's Template arrives.
+//   slide:     the slide's number in the Template, counting from 1 in the order ProPresenter lists them.
+//   text:      the name of the text element that gets the Slide's text, or null for the slide's
+//              first text element.
+//   reference: (Verse design) the name of the text element that gets the Reference, or null for
+//              the slide's second text element. It is left empty on Slides without a Reference.
+// Everything else on those slides (other elements, shapes, background, sizes) is copied as it is.
+const TEMPLATE_DESIGNS = {
+  verse: { slide: 1, text: null, reference: null },
+  point: { slide: 2, text: null },
+};
+
+// Group colors (red, green, blue from 0 to 1): every Passage and Loose verse group in one color,
+// every Point group in a second color.
+const PASSAGE_COLOR = { red: 0.2, green: 0.5, blue: 1, alpha: 1 };
+const POINT_COLOR = { red: 1, green: 0.6, blue: 0.1, alpha: 1 };
+
+export function writeProFile(presentation, templateBytes) {
+  const bytes = templateBytes ? asBytes(templateBytes) : BUILT_IN_TEMPLATE;
+  const designs = templateBytes ? TEMPLATE_DESIGNS : BUILT_IN_DESIGNS;
+  const template = Presentation.decode(bytes);
+  const verseDesign = findDesign(template, designs.verse, 'Verse');
+  const pointDesign = findDesign(template, designs.point, 'Point');
+
+  const cues = [];
+  const cueGroups = groupSlides(presentation.slides).map((group) => {
+    const groupCues = group.slides.map((slide) => slideCue(slide.kind === 'verse' ? verseDesign : pointDesign, slide));
+    cues.push(...groupCues);
+    return {
+      group: {
+        uuid: newUuid(),
+        name: group.name,
+        color: group.kind === 'verse' ? PASSAGE_COLOR : POINT_COLOR,
+        hotKey: {},
+      },
+      cue_identifiers: groupCues.map((cue) => ({ string: cue.uuid.string })),
+    };
+  });
+
+  // The Template's own settings (application info, background, transition, timeline) are kept;
+  // its slides, groups and anything that points at them are not.
+  const written = Presentation.decode(bytes);
+  written.$unknowns = null;
+  written.uuid = newUuid();
+  written.name = presentation.name;
+  written.notes = '';
+  written.cues = cues;
+  written.cue_groups = cueGroups;
+  written.arrangements = [];
+  written.selected_arrangement = null;
+  written.bible_reference = null;
+  written.cue_group_placements = [];
+  written.provider = null;
+  if (written.ccli) written.ccli = {};
+  const encoded = Presentation.encode(written).finish();
+  return new Uint8Array(encoded.buffer, encoded.byteOffset, encoded.byteLength);
+}
+
+// The Template slide for one design, and which of its elements get the Slide's text and Reference.
+function findDesign(template, { slide, text, reference }, label) {
+  const cues = new Map(template.cues.map((cue) => [cue.uuid?.string?.toUpperCase(), cue]));
+  const order = template.cue_groups.flatMap((group) => group.cue_identifiers.map((identifier) => identifier.string.toUpperCase()));
+  const cue = cues.get(order[slide - 1]);
+  if (!cue) throw new Error(`The Template has no slide ${slide} for the ${label} design`);
+  const elements = baseSlide(cue).elements;
+  const textElements = elements.filter(isTextElement);
+  // The element's index: the one with this name, or else the text element at this place.
+  const elementIndex = (name, textIndex) =>
+    elements.indexOf(name ? elements.find((slideElement) => slideElement.element?.name === name) : textElements[textIndex]);
+  const design = { cue, text: elementIndex(text, 0), reference: reference !== undefined ? elementIndex(reference, 1) : -1 };
+  if (design.text < 0) throw new Error(`The Template's ${label} design (slide ${slide}) has no text element for the Slide text`);
+  return design;
+}
+
+function baseSlide(cue) {
+  const slide = cue.actions?.find((action) => action.slide?.presentation)?.slide.presentation.base_slide;
+  if (!slide) throw new Error('A Template design slide has no slide content');
+  return slide;
+}
+
+function isTextElement(slideElement) {
+  const text = slideElement.element?.text;
+  return !!text && (text.rtf_data?.length > 0 || (slideElement.info & 2) !== 0);
+}
+
+// A copy of the design slide holding this Slide's text (and Reference, on the Verse design).
+function slideCue(design, slide) {
+  const cue = Cue.decode(Cue.encode(design.cue).finish());
+  giveFreshUuids(cue);
+  cue.name = '';
+  for (const action of cue.actions) action.label = null;
+  const elements = baseSlide(cue).elements;
+  setText(elements[design.text], slide.text);
+  if (design.reference >= 0) setText(elements[design.reference], slide.reference ?? '');
+  return cue;
+}
+
+// Replaces an element's text, keeping its font, size, color and position.
+function setText(slideElement, text) {
+  const textData = slideElement.element.text;
+  const templateRtf = new TextDecoder().decode(textData.rtf_data ?? new Uint8Array());
+  const rtf = replaceRtfText(templateRtf, text) ?? plainRtf(text, styleOf(textData.attributes));
+  textData.rtf_data = new TextEncoder().encode(rtf);
+  // ProPresenter doesn't recompute these character ranges, so stretch one of each kind over the
+  // new text (UTF-16 units, as JavaScript counts) and drop the rest.
+  const attributes = textData.attributes;
+  if (attributes?.custom_attributes?.length) {
+    const kinds = new Set();
+    attributes.custom_attributes = text
+      ? attributes.custom_attributes.filter((attribute) => {
+          const kind = attribute.Attribute;
+          if (kinds.has(kind)) return false;
+          kinds.add(kind);
+          attribute.range = { start: 0, end: text.length };
+          return true;
+        })
+      : [];
+  }
+}
+
+function styleOf(attributes) {
+  const color = attributes?.text_solid_fill ?? {};
+  return {
+    font: attributes?.font?.name || 'HelveticaNeue',
+    size: attributes?.font?.size || 60,
+    bold: !!attributes?.font?.bold,
+    color: { red: color.red ?? 1, green: color.green ?? 1, blue: color.blue ?? 1 },
+    alignment: attributes?.paragraph_style?.alignment ?? 2,
+  };
+}
+
+// Every identity UUID in a copied cue (any field named uuid: the cue, its actions, its slide, its
+// elements, their builds) gets a fresh value, and references to it inside the cue follow.
+// References to things outside the cue (macros, looks, workspace groups) are left alone.
+function giveFreshUuids(cue) {
+  const fresh = new Map();
+  walk(cue, (message, key, value) => {
+    if (key === 'uuid' && value instanceof UUID.ctor && value.string) fresh.set(value.string.toUpperCase(), newUuid().string);
+  });
+  walk(cue, (message, key, value) => {
+    if (value instanceof UUID.ctor && fresh.has(value.string?.toUpperCase())) value.string = fresh.get(value.string.toUpperCase());
+  });
+}
+
+function walk(message, visit) {
+  for (const key of Object.keys(message)) {
+    const value = message[key];
+    for (const item of Array.isArray(value) ? value : [value]) {
+      if (!item || typeof item !== 'object' || ArrayBuffer.isView(item)) continue;
+      visit(message, key, item);
+      walk(item, visit);
+    }
+  }
+}
+
+function newUuid() {
+  if (globalThis.crypto?.randomUUID) return { string: crypto.randomUUID().toUpperCase() };
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40; // version 4
+  bytes[8] = (bytes[8] & 0x3f) | 0x80; // variant 1
+  const hex = [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('').toUpperCase();
+  return { string: `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}` };
+}
+
+function asBytes(bytes) {
+  return bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+}

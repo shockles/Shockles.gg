@@ -1,0 +1,240 @@
+/* Sermon Slides restyled to match Impact Downloader. Brand colors and type come from
+   Impact Downloader's Theme.swift. Dark only, like the app. */
+:root {
+  color-scheme: dark;
+  font-family: Avenir, "Avenir Next", "Nunito Sans", system-ui, sans-serif;
+  font-weight: 400; /* Avenir Book */
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+
+  --background: #0B2530;
+  --glow-blue: #165064;
+  --glow-teal: rgba(4, 152, 181, .45);
+  --glow-brown: rgba(176, 101, 51, .45);
+  --sidebar: rgba(6, 24, 32, .55);
+  --sidebar-line: rgba(255, 255, 255, .07);
+  --surface: rgba(255, 255, 255, .06);
+  --surface-line: rgba(255, 255, 255, .14);
+  --row: rgba(255, 255, 255, .05);
+  --row-line: rgba(255, 255, 255, .09);
+  --heading: #FFFFFF;
+  --text: #EAF5F3;
+  --muted: #A9C6C9;
+  --dim: #8FB0B5;
+  --accent: #3CC0DA;
+  --label: #7FD6E8;
+  --section-label: #CDE6E1;
+  --selected: rgba(4, 152, 181, .30);
+  --selected-line: rgba(60, 192, 218, .35);
+  --pill-text: #CDE6E1;
+  --pill: rgba(255, 255, 255, .08);
+  --pill-line: rgba(255, 255, 255, .16);
+  --hover-glow: rgba(60, 192, 218, .6);
+  --on-accent: #06202A;
+  --warning-text: #F0B58A;
+  --warning-surface: rgba(176, 101, 51, .14);
+  --warning-line: rgba(240, 181, 138, .28);
+  --warning-badge: #F0B58A;
+  --on-warning-badge: #4A2410;
+  --verse: #3CC0DA;
+  --point: #CDE6E1;
+
+  color: var(--text);
+  background: var(--background);
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; }
+[hidden] { display: none !important; }
+.icon-sprite { position: absolute; width: 0; height: 0; }
+
+/* The deep-blue backdrop behind everything (BrandBackground) */
+.backdrop {
+  position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(520px 520px at 10% 10%, var(--glow-blue), transparent 70%),
+    radial-gradient(420px 420px at 95% 20%, var(--glow-teal), transparent 70%),
+    radial-gradient(520px 420px at 60% 110%, var(--glow-brown), transparent 70%),
+    var(--background);
+}
+
+.glass {
+  background: var(--surface);
+  border: 1px solid var(--surface-line);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  backdrop-filter: blur(24px) saturate(160%);
+}
+
+/* Small spaced-out all-caps label, in the brand's Light subheader style */
+.section-label {
+  margin: 0; font-weight: 300; font-size: 11px; letter-spacing: 1.8px;
+  text-transform: uppercase; color: var(--section-label);
+}
+.eyebrow {
+  margin: 0 0 4px; font-weight: 300; font-size: 12px; letter-spacing: 1.9px;
+  text-transform: uppercase; color: var(--label);
+}
+
+/* ---------- Shell: a sidebar and the page, like the app's window ---------- */
+.shell { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100vh; }
+
+.sidebar {
+  position: sticky; top: 0; height: 100vh; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 2px; padding: 18px 12px;
+  background: var(--sidebar); border-right: 1px solid var(--sidebar-line);
+  -webkit-backdrop-filter: blur(30px); backdrop-filter: blur(30px);
+}
+.logo { display: block; width: 176px; margin: 4px 8px 20px; }
+
+.sidebar h2 { padding: 22px 10px 10px; }
+
+.steps { list-style: none; margin: 0; padding: 0 4px; counter-reset: step; }
+.steps li {
+  counter-increment: step; position: relative;
+  padding: 0 6px 14px 36px; font-size: 13px; line-height: 1.45; color: var(--muted);
+}
+.steps li::before {
+  content: counter(step); position: absolute; left: 4px; top: -1px;
+  width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 11px; font-weight: 800; color: var(--label);
+  border: 1px solid var(--selected-line); background: var(--selected);
+}
+.steps li:not(:last-child)::after {
+  content: ""; position: absolute; left: 15px; top: 24px; bottom: 2px; width: 1px;
+  background: linear-gradient(var(--selected-line), transparent);
+}
+.steps b, .steps code { color: var(--text); font-weight: 800; font-family: inherit; }
+
+.privacy {
+  margin-top: auto; display: flex; gap: 10px; align-items: flex-start;
+  padding: 12px; border-radius: 14px; font-size: 12px; color: var(--muted);
+  background: var(--row); border: 1px solid var(--row-line);
+}
+.privacy .dot { flex: none; width: 8px; height: 8px; margin-top: 5px; border-radius: 50%; background: #3DBE84; box-shadow: 0 0 8px #3DBE84; }
+.privacy strong { display: block; font-size: 13px; font-weight: 800; color: var(--text); }
+
+/* ---------- The page ---------- */
+main { width: 100%; max-width: 980px; padding: 26px 32px 120px; display: flex; flex-direction: column; gap: 16px; }
+.page-title { margin: 0; font-weight: 900; font-size: 24px; letter-spacing: .8px; text-transform: uppercase; color: var(--heading); }
+.intro { margin: 0; max-width: 40rem; font-size: 14.5px; color: var(--muted); }
+
+/* Buttons: under the pointer they lift and glow teal; pressed, they dim (BrandButtonStyle) */
+.button {
+  display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; cursor: pointer;
+  border: 0; border-radius: 999px; font: inherit; font-weight: 800; text-decoration: none;
+  transition: transform .15s ease-out, box-shadow .15s ease-out, opacity .08s;
+}
+.button:hover { transform: scale(1.04); box-shadow: 0 0 18px var(--hover-glow); }
+.button:active { transform: scale(.96); opacity: .7; }
+.button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.button svg { width: 16px; height: 16px; flex: none; }
+.button.primary { height: 44px; padding: 0 22px; font-size: 15px; color: var(--on-accent); background: linear-gradient(180deg, #4FD0E8, #3CC0DA); }
+.button.secondary { height: 44px; padding: 0 20px; font-size: 14px; color: var(--pill-text); background: var(--pill); box-shadow: inset 0 0 0 1px var(--pill-line); }
+.button.secondary:hover { box-shadow: inset 0 0 0 1px var(--pill-line), 0 0 18px var(--hover-glow); }
+
+/* A small capsule that looks like the app's "Choose…" button */
+.pill {
+  display: inline-flex; align-items: center; height: 30px; padding: 0 14px; border-radius: 999px;
+  font-weight: 800; font-size: 13px; color: var(--pill-text); white-space: nowrap;
+  background: var(--pill); box-shadow: inset 0 0 0 1px var(--pill-line);
+  transition: transform .15s ease-out, box-shadow .15s ease-out;
+}
+
+/* Drop area: the whole label opens the file picker. A big dashed card while
+   there is no result; the app's capsule file bar once there is one. */
+.drop {
+  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 8px; min-height: 236px; padding: 32px 40px; border-radius: 22px; text-align: center; cursor: pointer;
+  transition: box-shadow .15s ease-out;
+}
+.drop::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  border: 1px dashed var(--surface-line);
+}
+.drop-icon { width: 38px; height: 38px; color: var(--accent); }
+.drop-title { font-weight: 800; font-size: 19px; color: var(--heading); }
+.drop-hint { font-size: 14px; color: var(--muted); }
+.drop-where { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; margin-top: 6px; font-size: 12px; color: var(--dim); }
+.menu-item { font-weight: 800; color: var(--pill-text); padding: 3px 9px; border-radius: 6px; background: var(--pill); border: 1px solid var(--row-line); }
+.drop .pill { display: none; }
+.drop:hover .pill { transform: scale(1.04); box-shadow: inset 0 0 0 1px var(--pill-line), 0 0 18px var(--hover-glow); }
+.drop:focus-within { outline: 2px solid var(--accent); outline-offset: 3px; }
+.drop.dragging::after { border: 2px solid var(--accent); }
+.drop.dragging { box-shadow: 0 0 40px var(--hover-glow); }
+.drop.dragging .drop-icon { animation: bob 1s ease-in-out infinite; }
+@keyframes bob { 50% { transform: translateY(5px); } }
+
+.drop.compact {
+  flex-direction: row; justify-content: flex-start; gap: 14px;
+  min-height: 64px; padding: 0 14px 0 22px; border-radius: 999px; text-align: left;
+}
+.drop.compact::after { border-style: solid; }
+.drop.compact .drop-icon { width: 22px; height: 22px; }
+.drop.compact .drop-title { font-weight: 300; font-size: 19px; color: var(--muted); }
+.drop.compact .drop-hint, .drop.compact .drop-where { display: none; }
+.drop.compact .pill { display: inline-flex; margin-left: auto; }
+
+/* Visually hidden but still focusable, so the drop area works from the keyboard. */
+.drop input { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+
+.message {
+  display: flex; gap: 10px; align-items: flex-start; margin: 0; padding: 14px 16px; border-radius: 16px;
+  font-size: 14px; color: var(--warning-text); background: var(--warning-surface); border: 1px solid var(--warning-line);
+}
+.message svg { flex: none; width: 18px; height: 18px; margin-top: 2px; }
+
+/* Result */
+#result { display: flex; flex-direction: column; gap: 16px; }
+#result h3 { margin-top: 8px; }
+
+.name-card { display: flex; align-items: center; gap: 16px; padding: 20px 22px; border-radius: 22px; }
+.name-card > svg { flex: none; width: 36px; height: 36px; color: var(--accent); }
+.name-card h2 { margin: 0; font-weight: 800; font-size: 26px; line-height: 1.2; color: var(--heading); overflow-wrap: anywhere; }
+
+.warnings { padding: 14px 18px 6px; border-radius: 18px; background: var(--warning-surface); border: 1px solid var(--warning-line); }
+.warnings h3 { margin: 0; color: var(--warning-text); display: flex; align-items: center; gap: 8px; }
+.warnings ul { margin: 10px 0 8px; padding-left: 1.2rem; }
+.warnings li { margin-bottom: 6px; font-size: 13.5px; color: var(--text); overflow-wrap: anywhere; }
+.warning-badge { width: 20px; height: 20px; border-radius: 6px; display: inline-grid; place-items: center; background: var(--warning-badge); color: var(--on-warning-badge); }
+.warning-badge svg { width: 12px; height: 12px; }
+
+/* Preview: one row card per Slide, everything the Slide holds, line breaks kept */
+.slides { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.slide {
+  display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 4px 12px;
+  padding: 12px 16px 12px 12px; border-radius: 16px;
+  background: var(--row); border: 1px solid var(--row-line); border-left: 4px solid var(--point);
+}
+.slide.verse { border-left-color: var(--verse); }
+.slide.has-warning { border-color: var(--warning-line); border-left-color: var(--warning-badge); }
+.slide-number { grid-row: span 4; align-self: start; display: grid; place-items: center; height: 24px; border-radius: 7px; font-size: 12px; font-weight: 800; color: var(--muted); background: var(--pill); }
+.slide p { margin: 0; }
+.slide-meta { font-size: 12px; color: var(--dim); overflow-wrap: anywhere; }
+.slide-kind { font-weight: 800; letter-spacing: .6px; text-transform: uppercase; color: var(--point); }
+.slide.verse .slide-kind { color: var(--verse); }
+.slide-text { font-size: 15.5px; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.slide-reference { font-size: 13px; font-weight: 800; color: var(--label); }
+.slide-warning { font-size: 12.5px; color: var(--warning-text); overflow-wrap: anywhere; }
+
+.downloads { padding: 20px 22px; border-radius: 22px; }
+.download-buttons { display: flex; flex-wrap: wrap; gap: 10px; }
+.backup-note { margin: 14px 0 0; font-size: 13px; color: var(--muted); }
+.backup-note b, .backup-note code { color: var(--text); font-weight: 800; font-family: inherit; }
+
+/* ---------- Narrow screens: the sidebar stacks above the page ---------- */
+@media (max-width: 900px) {
+  .shell { grid-template-columns: minmax(0, 1fr); }
+  .sidebar { position: static; height: auto; padding: 16px; border-right: 0; border-bottom: 1px solid var(--sidebar-line); }
+  .logo { width: 140px; margin: 0 4px 12px; }
+  .sidebar h2 { padding-top: 16px; }
+  .privacy { margin-top: 4px; }
+  main { padding: 20px 16px 110px; }
+  .drop { padding: 28px 20px; }
+  .drop.compact { padding: 0 12px 0 18px; }
+  .drop.compact .drop-title { font-size: 16px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .button:hover, .button:active, .drop:hover .pill { transform: none; }
+}
