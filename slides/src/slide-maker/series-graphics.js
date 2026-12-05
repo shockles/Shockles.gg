@@ -1,11 +1,13 @@
 // Graphic places (where they are: see GLOSSARY.md), and the Series graphic Slides put in them.
 //
 // graphicPlaces, the one description of their shape; other comments point here:
-// [{ id, before, placed }], every graphic place in Slide order.
+// [{ id, before, placed, automatic }], every graphic place in Slide order.
 //   id:     what a Series graphic placement names (see graphicPlaceId and LAST_PLACE below)
 //   before: the index in the Slides of the Slide right after the place: its Series graphic Slide when
 //           it has one, slides.length for the place after the last Slide
 //   placed: whether a Series graphic Slide is placed there
+//   automatic: whether a Series graphic goes there by itself once one is picked (which places do: see
+//              Graphic place in GLOSSARY.md)
 
 import { seriesGraphicSlide } from './slides.js';
 
@@ -21,6 +23,10 @@ export function graphicPlaceId(paragraph, earlierInParagraph = 0) {
 // The id of the graphic place after the last Slide.
 const LAST_PLACE = 'end';
 
+// Whether the graphic place between these two text Slides (null past either end) is automatic.
+const isAutomatic = (slideBefore, slideAfter) =>
+  Boolean(slideBefore || slideAfter) && (!slideBefore || !slideAfter || slideBefore.kind === 'point' || slideAfter.kind === 'point');
+
 /**
  * The Slides with a Series graphic Slide in each place named in placements, and the graphic places
  * (see above): { slides, graphicPlaces }. placeBefore maps each text Slide with a place before it to that
@@ -32,17 +38,19 @@ export function placeSeriesGraphics(textSlides, { placeBefore, endRun }, placeme
   const placed = new Set(placements);
   const slides = [];
   const graphicPlaces = [];
-  const addPlace = (id) => {
-    graphicPlaces.push({ id, before: slides.length, placed: placed.has(id) });
+  let lastTextSlide = null; // the last Slide that isn't a Series graphic
+  const addPlace = (id, next) => {
+    graphicPlaces.push({ id, before: slides.length, placed: placed.has(id), automatic: isAutomatic(lastTextSlide, next) });
     if (!placed.has(id)) return;
     const previous = slides.at(-1);
     if (previous) slides[slides.length - 1] = endRun(previous);
     slides.push(seriesGraphicSlide(id));
   };
   for (const textSlide of textSlides) {
-    if (placeBefore.has(textSlide)) addPlace(placeBefore.get(textSlide));
+    if (placeBefore.has(textSlide)) addPlace(placeBefore.get(textSlide), textSlide);
     slides.push(textSlide);
+    lastTextSlide = textSlide;
   }
-  addPlace(LAST_PLACE);
+  addPlace(LAST_PLACE, null);
   return { slides, graphicPlaces };
 }

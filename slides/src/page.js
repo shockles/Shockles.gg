@@ -5,6 +5,9 @@
 //
 // Remembered on this computer: the Words per Slide in localStorage, the two pictures in IndexedDB
 // (too big for localStorage). Placements live only in memory and clear when a new Sermon Doc is dropped.
+// When a Sermon Doc is dropped, or a Series graphic is picked where there was none, the placements
+// become the graphic places the result marks automatic, as soon as both are there; the person
+// preparing slides can then remove or add any.
 
 import { convertSermonDoc, pictureFormat, WORDS_PER_SLIDE } from './convert-sermon-doc.js';
 
@@ -24,6 +27,7 @@ let doc = null; // the dropped Sermon Doc: { bytes, fileName }
 let wordsPerSlide = WORDS_PER_SLIDE.default; // until a remembered one is read below
 const pictures = {}; // by role: the picture as Convert a Sermon Doc takes it, plus url, its thumbnail's object URL
 let placements = new Set(); // graphic place ids with a Series graphic
+let automaticPlacementsDue = false; // the next refresh with a Series graphic places the automatic ones (see above)
 let downloadUrls = [];
 let refreshQueued = false;
 
@@ -56,16 +60,17 @@ async function handleFiles(files) {
     return showMessage(`“${file.name}” isn't a Word file (.docx). ${DOWNLOAD_HELP}`);
   }
   const bytes = new Uint8Array(await file.arrayBuffer());
-  let result;
+  const sermonDoc = { bytes, fileName: file.name };
   try {
-    result = convert({ bytes, fileName: file.name }, new Set());
+    convert(sermonDoc, new Set());
   } catch (error) {
     console.error(error);
     return showMessage(`“${file.name}” couldn't be read as a Word file; it may be damaged or not really a .docx. ${DOWNLOAD_HELP}`);
   }
-  doc = { bytes, fileName: file.name };
+  doc = sermonDoc;
   placements = new Set();
-  showResult(result);
+  automaticPlacementsDue = true;
+  refresh();
 }
 
 function convert(sermonDoc, placed) {
@@ -90,6 +95,12 @@ function refresh(focusKey) {
   let result;
   try {
     result = convert(doc, placements);
+    if (automaticPlacementsDue && pictures.seriesGraphic) {
+      const automatic = new Set(result.graphicPlaces.filter((place) => place.automatic).map((place) => place.id));
+      result = convert(doc, automatic);
+      placements = automatic;
+      automaticPlacementsDue = false;
+    }
   } catch (error) {
     console.error(error);
     return showMessage(`The Presentation couldn't be made with these settings: ${error.message}.`);
@@ -302,6 +313,7 @@ async function pickPicture(role, file) {
     console.error(error);
     return showPictureMessage(`“${file.name}” couldn't be opened as a picture; it may be damaged. Choose another PNG or JPEG file.`);
   }
+  if (role === 'seriesGraphic' && !pictures.seriesGraphic) automaticPlacementsDue = true;
   setPicture(role, { bytes, fileName: file.name, ...size });
   rememberPicture(role, { bytes: bytes.buffer, fileName: file.name, ...size });
   showPicker(role, 'choose');
