@@ -1,11 +1,13 @@
 // The ProPresenter .pro file: the Presentation's Slides, each copying its design from the Template.
 //
 // writeProFile({ name, slides }, templateBytes?, pictures?) returns the .pro bytes (Uint8Array).
-// templateBytes is a Template .pro exported from ProPresenter; without one, the plain built-in
-// design is used. A .pro is a protobuf rv.data.Presentation (see docs/adr/0001-…).
-// pictures: the bundled pictures (see pictures.js). Each Series graphic Slide draws the Series
-// graphic; with a Series background, every text Slide plays it on ProPresenter's background layer
-// (see docs/adr/0002-…).
+// templateBytes is a Template .pro exported from ProPresenter; without one, the built-in design
+// (a copy of the church's hand-made text box) is used. A .pro is a protobuf rv.data.Presentation
+// (see docs/adr/0001-…).
+// pictures: the bundled pictures (see pictures.js). With a Series background, every text Slide
+// plays it and each Series graphic Slide plays the Series graphic, on ProPresenter's Media layer
+// under the slide layer, as the church's hand-made Slides do; without one, each Series graphic
+// Slide draws the Series graphic itself, so nothing stays on the Media layer (see docs/adr/0004-…).
 //
 // Groups come from groupSlides (groups.js), shared with the plain-text backup.
 
@@ -21,8 +23,10 @@ import { asBytes } from './bytes.js';
 //   slide:     the slide's number in the Template, counting from 1 in the order ProPresenter lists them.
 //   text:      the name of the text element that gets the Slide's text, or null for the slide's
 //              first text element.
-//   reference: (Verse design) the name of the text element that gets the Reference, or null for
-//              the slide's second text element. It is left empty on Slides without a Reference.
+//   reference: (Verse design) the name of the text element that gets the Reference, null for the
+//              slide's second text element, or left out for none. The element is left empty on
+//              Slides without a Reference. With no such element, the Reference goes on the last line
+//              of the Verse text, as on the church's hand-made Slides (where it is the first line).
 // Everything else on those slides (other elements, shapes, background, sizes) is copied as it is.
 const TEMPLATE_DESIGNS = {
   verse: { slide: 1, text: null, reference: null },
@@ -47,7 +51,7 @@ export function writeProFile(presentation, templateBytes, pictures = {}) {
   const cues = [];
   const cueGroups = groupSlides(presentation.slides).map((group) => {
     const groupCues = group.slides.map((slide) => {
-      if (slide.kind === 'seriesGraphic') return seriesGraphicCue(pointDesign, pictures.seriesGraphic);
+      if (slide.kind === 'seriesGraphic') return seriesGraphicCue(pointDesign, pictures);
       return slideCue(slide.kind === 'verse' ? verseDesign : pointDesign, slide, pictures);
     });
     cues.push(...groupCues);
@@ -110,26 +114,32 @@ function isTextElement(slideElement) {
   return !!text && (text.rtf_data?.length > 0 || (slideElement.info & 2) !== 0);
 }
 
-// A copy of the design slide holding this Slide's text (and Reference, on the Verse design).
+// A copy of the design slide holding this Slide's text and Reference: in the Verse design's
+// Reference element, or else on the text's last line (see TEMPLATE_DESIGNS).
 function slideCue(design, slide, { seriesBackground }) {
-  const cue = Cue.decode(Cue.encode(design.cue).finish());
-  giveFreshUuids(cue);
-  cue.name = '';
-  for (const action of cue.actions) action.label = null;
+  const cue = copyOf(design.cue);
   const elements = baseSlide(cue).elements;
-  setText(elements[design.text], slide.text);
-  if (design.reference >= 0) setText(elements[design.reference], slide.reference ?? '');
-  if (seriesBackground) {
-    // A slide background color draws above the background layer, hiding the Series background.
-    baseSlide(cue).draws_background_color = false;
-    cue.actions.push(backgroundAction(seriesBackground));
-  }
+  const hasReferenceElement = design.reference >= 0;
+  setText(elements[design.text], slide.reference && !hasReferenceElement ? `${slide.text}\n${slide.reference}` : slide.text);
+  if (hasReferenceElement) setText(elements[design.reference], slide.reference ?? '');
+  if (seriesBackground) playOnMediaLayer(cue, seriesBackground);
   return cue;
 }
 
-// A Series graphic Slide: the Series graphic filling a slide the size of the Template's slides. It
-// has no media action, so the Series background keeps playing underneath.
-function seriesGraphicCue(design, picture) {
+// A Series graphic Slide. With a Series background, a copy of the design slide keeping only its
+// text element, emptied (as the church's hand-made Slides have it), that plays the Series graphic
+// on the Media layer in the Series background's place until the next text Slide starts it again.
+// Without one, nothing would clear the Media layer after it, so the slide draws the Series graphic
+// itself, filling a slide the size of the Template's slides, and plays no media.
+function seriesGraphicCue(design, { seriesGraphic, seriesBackground }) {
+  if (seriesBackground) {
+    const cue = copyOf(design.cue);
+    const slide = baseSlide(cue);
+    slide.elements = [slide.elements[design.text]];
+    setText(slide.elements[0], '');
+    playOnMediaLayer(cue, seriesGraphic);
+    return cue;
+  }
   const { size } = baseSlide(design.cue);
   const graphic = {
     info: 0, // INFO_NONE: a plain element, not one of the Template's
@@ -139,7 +149,7 @@ function seriesGraphicCue(design, picture) {
       bounds: { origin: { x: 0, y: 0 }, size },
       opacity: 1,
       path: RECTANGLE,
-      fill: { enable: true, media: mediaReference(picture) },
+      fill: { enable: true, media: mediaReference(seriesGraphic) },
     },
   };
   return Cue.fromObject({
@@ -158,14 +168,31 @@ function seriesGraphicCue(design, picture) {
   });
 }
 
-// Plays a picture on ProPresenter's background layer, under the slide layer. Nothing clears it
-// afterwards: the operator clears it as they would any background.
-function backgroundAction(picture) {
+// A copy of a design cue with fresh UUIDs and no name or labels.
+function copyOf(designCue) {
+  const cue = Cue.decode(Cue.encode(designCue).finish());
+  giveFreshUuids(cue);
+  cue.name = '';
+  for (const action of cue.actions) action.label = null;
+  return cue;
+}
+
+// Makes a slide play a picture on the Media layer. A slide background color draws above the Media
+// layer, hiding the picture, so it is turned off.
+function playOnMediaLayer(cue, picture) {
+  baseSlide(cue).draws_background_color = false;
+  cue.actions.push(mediaAction(picture));
+}
+
+// Plays a picture on ProPresenter's Media layer (LAYER_TYPE_FOREGROUND in the schema), under the
+// slide layer, shaped as ProPresenter 22.1 writes a picture dropped onto a slide. Nothing clears it
+// afterwards: the operator clears it as they would any media.
+function mediaAction(picture) {
   return Action.fromObject({
     uuid: newUuid(),
     isEnabled: true,
     type: 2, // ACTION_TYPE_MEDIA
-    media: { element: mediaReference(picture), layer_type: 0 /* LAYER_TYPE_BACKGROUND */, image: {} },
+    media: { element: mediaReference(picture), layer_type: 1 /* LAYER_TYPE_FOREGROUND */, audio: {} },
   });
 }
 

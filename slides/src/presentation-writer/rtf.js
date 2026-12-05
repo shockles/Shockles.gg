@@ -1,7 +1,7 @@
 // The Cocoa RTF ProPresenter keeps in each text element's rtf_data.
 //
-// An example of a text element's RTF (from a ProPresenter 21.1 file, not a 22.1 one; ProPresenter
-// 22.1 is the target, so compare it with the church's Template when that arrives):
+// An example of a text element's RTF (from a ProPresenter 21.1 file; the church's hand-made 22.1
+// Slides have the same shape, with "\kerning1\expnd20\expndtw100" after the color for letter spacing):
 //
 //   {\rtf1\ansi\ansicpg1252\cocoartf2870
 //   \cocoatextscaling0\cocoaplatform0{\fonttbl\f0\fnil\fcharset0 HelveticaNeue-Bold;}
@@ -32,12 +32,18 @@ export function replaceRtfText(templateRtf, text) {
     if (!SAMPLE_ONLY_WORDS.test(match[1])) prefix += match[0];
     rest = rest.slice(match[0].length);
   }
+  // The last control word needs a space after it, or text starting with a digit (a verse number)
+  // would run into its number: "\expndtw100" + "1 Blessed" reads as "\expndtw1001".
+  if (/\\[a-zA-Z]+-?\d*$/.test(prefix)) {
+    prefix += ' ';
+  }
   return `${prefix}${escapeRtf(text)}}`;
 }
 
 // A whole RTF document for `text` in one style, for the built-in design.
-// style: { font, size, bold, color: { red, green, blue } (0-1), alignment: 0 left | 1 right | 2 center }
-export function plainRtf(text, { font, size, bold, color, alignment }) {
+// style: { font, size, bold, color: { red, green, blue } (0-1), alignment: 0 left | 1 right | 2 center,
+//          letterSpacing: extra points between letters, or none when left out }
+export function plainRtf(text, { font, size, bold, color, alignment, letterSpacing }) {
   const channels = [color.red, color.green, color.blue];
   const [red255, green255, blue255] = channels.map((channel) => Math.round(channel * 255));
   const [redCss, greenCss, blueCss] = channels.map((channel) => Math.round(channel * 100000));
@@ -47,8 +53,14 @@ export function plainRtf(text, { font, size, bold, color, alignment }) {
     `{\\colortbl;\\red255\\green255\\blue255;\\red${red255}\\green${green255}\\blue${blue255};}\n` +
     `{\\*\\expandedcolortbl;;\\cssrgb\\c${redCss}\\c${greenCss}\\c${blueCss};}\n` +
     `\\pard\\pardirnatural\\${['ql', 'qr', 'qc', 'qj'][alignment]}\\partightenfactor0\n\n` +
-    `\\f0${bold ? '\\b' : ''}\\fs${Math.round(size * 2)} \\cf2 ${escapeRtf(text)}}`
+    `\\f0${bold ? '\\b' : ''}\\fs${Math.round(size * 2)} \\cf2 ${spacing(letterSpacing)}${escapeRtf(text)}}`
   );
+}
+
+// Letter spacing as ProPresenter writes it ("\kerning1\expnd20\expndtw100" for 5 points): \expnd
+// in quarter points, \expndtw in twentieths of a point.
+function spacing(points) {
+  return points ? `\\kerning1\\expnd${Math.round(points * 4)}\\expndtw${Math.round(points * 20)}\n` : '';
 }
 
 // Plain text as RTF body text. Line breaks become "\" + newline, as ProPresenter writes them.

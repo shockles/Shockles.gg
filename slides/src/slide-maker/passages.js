@@ -14,7 +14,7 @@ import {
   tidyVerseText,
 } from './marked-text.js';
 import { referenceBeforeVerse, referenceLine } from './bible-references.js';
-import { innerVerseNumber, leadingVerseNumber } from './verse-numbers.js';
+import { innerVerseNumber, leadingVerseNumber, verseSlideText } from './verse-numbers.js';
 import { addWarning, slide } from './slides.js';
 import { graphicPlaceId } from './series-graphics.js';
 import { sentenceSlides } from './points.js';
@@ -115,7 +115,7 @@ function passageRun(paragraphs, from, color, reference, wordsPerSlide, firstText
     places = verses.map((_, i) => (i === 0 ? places[0] : null));
   }
   const slides = verses.map((verse, i) => {
-    const verseSlide = slide('verse', verse.text, reference.display);
+    const verseSlide = slide('verse', verseSlideText(verse.number, verse.text), reference.display);
     return i === verses.length - 1 ? endingRun(verseSlide) : verseSlide;
   });
   const warnings = [];

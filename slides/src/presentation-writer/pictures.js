@@ -8,9 +8,10 @@
 //   width, height: its size in pixels, which the page reads in the browser
 //
 // bundledPictures({ seriesGraphic, seriesBackground }) returns { seriesGraphic?, seriesBackground? },
-// each picture ready for the .proBundle as { name, bytes, width, height, format }.
-//   name: its file name in the .proBundle, its role's name plus its extension (the layout: see
-//         presentation-download.js)
+// each picture ready for the .proBundle as { name, path, bytes, width, height, metadataFormat }.
+//   name: its file name, its role's name plus its extension
+//   path: where it sits in the .proBundle, "Media/Assets/<name>" (the layout: see presentation-download.js)
+//   metadataFormat: its format as ProPresenter names it in a media reference, "PNG" or "JPG"
 //
 // anyPictureUsed(bundled) says whether bundledPictures gave any picture: then the download is a
 // .proBundle and the plain-text backup leaves pictures out.
@@ -19,7 +20,7 @@
 // their first bytes rather than a file name, and null for anything else.
 //
 // mediaReference(picture) returns the rv.data.Media pointing at a bundled picture, as fields for
-// fromObject, drawn filling the screen.
+// fromObject, drawn filling the screen, shaped as ProPresenter 22.1 exports one in a .proBundle.
 
 import { newUuid } from './new-uuid.js';
 import { asBytes } from './bytes.js';
@@ -33,8 +34,9 @@ const ROLE_NAMES = {
 const PNG_START = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const JPEG_START = [0xff, 0xd8, 0xff];
 
-const URL_PLATFORM_MACOS = 1;
-const ROOT_CURRENT_RESOURCE = 12; // URL.LocalRelativePath.Root: beside the .pro, inside the .proBundle
+// Where ProPresenter 22.1's own .proBundle export keeps media, relative to the bundle's root.
+const MEDIA_FOLDER = 'Media/Assets/';
+const ROOT_SHOW = 10; // URL.LocalRelativePath.Root that ProPresenter's export uses for bundled media
 const SCALE_BEHAVIOR_FILL = 1; // fills the screen, cropping the edges if it isn't 16:9
 
 export function bundledPictures(pictures) {
@@ -55,33 +57,31 @@ function bundledPicture(roleName, { bytes, fileName = '', width, height }) {
   if (!type) throw new Error(`The ${roleName} must be a PNG or JPEG picture`);
   const ownExtension = fileName.match(/\.([^.]+)$/)?.[1].toLowerCase();
   const extension = type.extensions.includes(ownExtension) ? ownExtension : type.extensions[0];
-  return { name: `${roleName}.${extension}`, bytes, width, height, format: type.format };
+  const name = `${roleName}.${extension}`;
+  return { name, path: `${MEDIA_FOLDER}${name}`, bytes, width, height, metadataFormat: type.metadataFormat };
 }
 
 export function pictureFormat(bytes) {
   return pictureType(asBytes(bytes))?.format ?? null;
 }
 
-// The picture's type, by its first bytes rather than its file name.
+// The picture's type, by its first bytes rather than its file name: format as pictureFormat gives
+// it, metadataFormat as ProPresenter writes it in a media reference, and its file extensions.
 function pictureType(bytes) {
   const startsWith = (start) => start.every((byte, i) => bytes[i] === byte);
-  if (startsWith(PNG_START)) return { format: 'png', extensions: ['png'] };
-  if (startsWith(JPEG_START)) return { format: 'jpeg', extensions: ['jpg', 'jpeg'] };
+  if (startsWith(PNG_START)) return { format: 'png', metadataFormat: 'PNG', extensions: ['png'] };
+  if (startsWith(JPEG_START)) return { format: 'jpeg', metadataFormat: 'JPG', extensions: ['jpg', 'jpeg'] };
   return null;
 }
 
-// The media's url and the image's file url are set identically, `local` included: without it
-// ProPresenter shows "image not found" (see docs/propresenter-pro-format.md).
+// The media's url and the image's file url are set identically, as ProPresenter's own export sets
+// them: relative to the bundle (see docs/propresenter-pro-format.md).
 export function mediaReference(picture) {
-  const url = () => ({
-    platform: URL_PLATFORM_MACOS,
-    absolute_string: picture.name,
-    local: { root: ROOT_CURRENT_RESOURCE, path: picture.name },
-  });
+  const url = () => ({ local: { root: ROOT_SHOW, path: picture.path } });
   return {
     uuid: newUuid(),
     url: url(),
-    metadata: { format: picture.format },
+    metadata: { format: picture.metadataFormat },
     image: {
       drawing: { scale_behavior: SCALE_BEHAVIOR_FILL, natural_size: { width: picture.width, height: picture.height } },
       file: { local_url: url() },

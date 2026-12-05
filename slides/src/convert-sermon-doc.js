@@ -3,19 +3,19 @@
 // convertSermonDoc(docxBytes, templateBytes?, { fileName, wordsPerSlide, seriesGraphic, seriesGraphicPlacements, seriesBackground }?)
 // returns { name, slides, graphicPlaces, warnings, pro, text, textLeavesOutPictures, fileNames }
 // docxBytes, templateBytes: Uint8Array or ArrayBuffer. templateBytes is the Template .pro; without
-//           it the plain built-in design is used (see presentation-writer/pro-file.js for which
+//           it the built-in design is used (see presentation-writer/pro-file.js for which
 //           Template slide is the Verse design and which the Point design).
 // wordsPerSlide: the Words per Slide, a whole number (WORDS_PER_SLIDE.default when not given); the
 //           page keeps it from WORDS_PER_SLIDE.min to WORDS_PER_SLIDE.max
 // seriesGraphic: the Series graphic picture (its shape: see presentation-writer/pictures.js). Each
-//           Series graphic Slide draws it filling the screen.
+//           Series graphic Slide shows it filling the screen (how: see presentation-writer/pro-file.js).
 // seriesGraphicPlacements: the graphic place ids (from graphicPlaces) that get a Series graphic Slide;
 //           ids that aren't places in this doc are ignored, and a repeated id makes one Slide.
 //           Without a seriesGraphic they make no Slides.
 // fileName: the dropped file's name, which names the Presentation (Google Docs names downloads
 //           after the doc); without it, or when it is generic ("document"), the first line does
 // seriesBackground: the Series background picture (its shape: see presentation-writer/pictures.js).
-//           Every Verse and Point Slide plays it on ProPresenter's background layer.
+//           Every Verse and Point Slide plays it on ProPresenter's Media layer (see pro-file.js).
 // name:     the Presentation's name (see presentationName in slide-maker/index.js)
 // slides:   the Slides in doc order, Series graphic Slides among them (their shape: see slide-maker/slides.js)
 // graphicPlaces: every place a Series graphic can go (their shape: see slide-maker/series-graphics.js)

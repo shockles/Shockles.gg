@@ -3,7 +3,7 @@
 // verse in it ("19 … 20 …"), no Reference, one Warning each.
 
 import { LEADING_BULLETS, excerpt, isNumberedPoint, joinPieces, tidyLines, tidyVerseText } from './marked-text.js';
-import { innerVerseNumber, leadingVerseNumber } from './verse-numbers.js';
+import { innerVerseNumber, leadingVerseNumber, verseSlideText } from './verse-numbers.js';
 import { addWarning, slide } from './slides.js';
 
 const LOOSE_VERSE_GROUP = 'Verse';
@@ -21,7 +21,7 @@ export function looseVerseAt(paragraph, pieces) {
   const slides = [];
   const warnings = [];
   for (const verse of verses) {
-    const made = slide('verse', verse.text, LOOSE_VERSE_GROUP);
+    const made = slide('verse', verseSlideText(verse.number, verse.text), LOOSE_VERSE_GROUP);
     slides.push(made);
     addWarning(
       warnings,

@@ -31,3 +31,12 @@ export function innerVerseNumber(text, number) {
   }
   return null;
 }
+
+/**
+ * A Verse Slide's text: the verse number the doc gives it, then a space and its words ("2 but whose
+ * delight…"), as the church's hand-made Slides show it. A Verse with no number in the doc (a
+ * single-verse Passage, or one written without verse numbers) is just its words.
+ */
+export function verseSlideText(number, text) {
+  return number === null ? text : `${number} ${text}`;
+}

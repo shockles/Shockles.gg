@@ -1,19 +1,20 @@
-// The plain built-in design, used when no Template is given, so nothing waits on the church's
-// Template. It is built as a Template Presentation (slide 1 the Verse design, slide 2 the Point
-// design) and goes through exactly the same copy-from-Template path as a real Template.
+// The built-in design, used when no Template is given: a copy of the text box of the church's
+// hand-made Slides, which Verses and Points share (described in docs/propresenter-pro-format.md,
+// section 6). It is built as a Template Presentation (one slide, the design of both) and goes
+// through exactly the same copy-from-Template path as a real Template.
 
 import { Presentation } from './propresenter-schema.js';
 import { plainRtf } from './rtf.js';
 
+// No Reference element (see TEMPLATE_DESIGNS in pro-file.js for where the Reference goes then).
 export const BUILT_IN_DESIGNS = {
-  verse: { slide: 1, text: 'Verse', reference: 'Reference' },
-  point: { slide: 2, text: 'Point' },
+  verse: { slide: 1, text: 'Text' },
+  point: { slide: 1, text: 'Text' },
 };
 
 const WHITE = { red: 1, green: 1, blue: 1, alpha: 1 };
-const VERSE_STYLE = { font: 'HelveticaNeue', family: 'Helvetica Neue', size: 64, color: WHITE, alignment: 2 };
-const REFERENCE_STYLE = { font: 'HelveticaNeue-Italic', family: 'Helvetica Neue', size: 44, color: WHITE, alignment: 2 };
-const POINT_STYLE = { font: 'HelveticaNeue-Bold', family: 'Helvetica Neue', size: 80, bold: true, color: WHITE, alignment: 2 };
+const TEXT_STYLE = { font: 'Arial-Black', family: 'Arial Black', size: 87, bold: true, color: WHITE, alignment: 2, letterSpacing: 5 };
+const SHADOW = { angle: 315, offset: 5, radius: 5, color: { alpha: 1 }, opacity: 0.75 };
 
 let uuidCount = 0;
 const nextUuid = () => ({ string: `00000000-0000-4000-8000-${String(++uuidCount).padStart(12, '0')}` });
@@ -42,7 +43,7 @@ function textElement(name, [x, y, width, height], sample, style) {
       path: RECTANGLE,
       fill: { enable: false, color: { red: 0.13, green: 0.59, blue: 0.95, alpha: 1 } },
       stroke: { width: 3, color: WHITE },
-      shadow: { angle: 315, offset: 5, radius: 5, color: { alpha: 1 }, opacity: 0.75 },
+      shadow: SHADOW,
       feather: { radius: 0.05 },
       text: {
         rtf_data: new TextEncoder().encode(plainRtf(sample, style)),
@@ -50,12 +51,13 @@ function textElement(name, [x, y, width, height], sample, style) {
           font,
           text_solid_fill: style.color,
           paragraph_style: { alignment: style.alignment, line_height_multiple: 1 },
+          kerning: style.letterSpacing,
           custom_attributes: [{ range: { start: 0, end: sample.length }, original_font: font }],
         },
+        shadow: SHADOW,
         vertical_alignment: 1, // MIDDLE
         scale_behavior: 2, // SCALE_FONT_DOWN, a safety net for a long Verse
         margins: {},
-        is_superscript_standardized: true,
         transformDelimiter: '  •  ',
       },
       text_line_mask: {},
@@ -88,11 +90,7 @@ function cue(elements) {
 }
 
 function builtInTemplate() {
-  const verse = cue([
-    textElement('Verse', [120, 120, 1680, 700], 'Verse text', VERSE_STYLE),
-    textElement('Reference', [120, 860, 1680, 120], 'Reference', REFERENCE_STYLE),
-  ]);
-  const point = cue([textElement('Point', [160, 240, 1600, 600], 'Point text', POINT_STYLE)]);
+  const design = cue([textElement('Text', [150, 100, 1620, 880], 'Text', TEXT_STYLE)]);
   return Presentation.fromObject({
     application_info: {
       platform: 1, // MACOS
@@ -105,11 +103,8 @@ function builtInTemplate() {
     chord_chart: { platform: 1 },
     ccli: {},
     timeline: { duration: 300 },
-    cues: [verse, point],
-    cue_groups: [
-      { group: { uuid: nextUuid(), name: 'Verse', color: WHITE, hotKey: {} }, cue_identifiers: [verse.uuid] },
-      { group: { uuid: nextUuid(), name: 'Point', color: WHITE, hotKey: {} }, cue_identifiers: [point.uuid] },
-    ],
+    cues: [design],
+    cue_groups: [{ group: { uuid: nextUuid(), name: 'Text', color: WHITE, hotKey: {} }, cue_identifiers: [design.uuid] }],
   });
 }
 
