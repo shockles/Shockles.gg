@@ -1,20 +1,28 @@
-// Page: the drop area and file picker, the settings card (Words per Slide, the Series graphic and
-// the Series background), the Preview with its graphic places, the Warnings and the two downloads.
+// Page: the drop area and file picker, the settings card (the Design, Words per Slide, the Series
+// graphic and the Series background with their Scalings), the Preview with its graphic places, the
+// Warnings and the two downloads.
 // It shows what Convert a Sermon Doc returns and adds no rules of its own: it keeps the dropped
 // Sermon Doc's bytes and converts again whenever a setting or a Series graphic placement changes.
 //
-// Remembered on this computer: the Words per Slide in localStorage, the two pictures in IndexedDB
-// (too big for localStorage). Placements live only in memory and clear when a new Sermon Doc is dropped.
+// Remembered on this computer: the Design, the Words per Slide, the two Scalings and whether they
+// are linked in localStorage, the two pictures in IndexedDB (too big for localStorage). While the
+// Scalings are linked, choosing either sets both; linking them again sets the Series background's
+// to the Series graphic's. Placements live only in memory and clear when a new Sermon Doc is dropped.
 // When a Sermon Doc is dropped, or a Series graphic is picked where there was none, the placements
 // become the graphic places the result marks automatic, as soon as both are there; the person
 // preparing slides can then remove or add any.
 
-import { convertSermonDoc, pictureFormat, WORDS_PER_SLIDE } from './convert-sermon-doc.js';
+import { convertSermonDoc, DESIGNS, pictureFormat, SCALINGS, WORDS_PER_SLIDE } from './convert-sermon-doc.js';
 
 const DOWNLOAD_HELP = 'In Google Docs, choose File → Download → Microsoft Word (.docx), then drop that file here.';
 const KIND_NAMES = { verse: 'Verse', point: 'Point', seriesGraphic: 'Series graphic' };
 const PICTURE_NAMES = { seriesGraphic: 'Series graphic', seriesBackground: 'Series background' };
 const WORDS_KEY = 'sermon-slides.words-per-slide';
+const DESIGN_KEY = 'sermon-slides.design';
+const SCALING_KEYS = { seriesGraphic: 'sermon-slides.series-graphic-scaling', seriesBackground: 'sermon-slides.series-background-scaling' };
+const LINKED_KEY = 'sermon-slides.scalings-linked';
+const DESIGN_NAMES = DESIGNS.all.map((choice) => choice.name);
+const SCALING_NAMES = SCALINGS.all.map((scaling) => scaling.name);
 
 const byId = (elementId) => document.getElementById(elementId);
 const drop = byId('drop');
@@ -25,6 +33,16 @@ const slideList = byId('slides');
 
 let doc = null; // the dropped Sermon Doc: { bytes, fileName }
 let wordsPerSlide = WORDS_PER_SLIDE.default; // until a remembered one is read below
+let design = rememberedChoice(DESIGN_KEY, DESIGN_NAMES) ?? DESIGNS.default;
+const scalings = Object.fromEntries(
+  Object.entries(SCALING_KEYS).map(([role, key]) => [role, rememberedChoice(key, SCALING_NAMES) ?? SCALINGS.default]),
+);
+let scalingsLinked = rememberedChoice(LINKED_KEY, ['true', 'false']) !== 'false';
+// In case one of them wasn't remembered, linked Scalings are made the same again.
+if (scalingsLinked && scalings.seriesBackground !== scalings.seriesGraphic) {
+  scalings.seriesBackground = scalings.seriesGraphic;
+  remember(SCALING_KEYS.seriesBackground, scalings.seriesBackground);
+}
 const pictures = {}; // by role: the picture as Convert a Sermon Doc takes it, plus url, its thumbnail's object URL
 let placements = new Set(); // graphic place ids with a Series graphic
 let automaticPlacementsDue = false; // the next refresh with a Series graphic places the automatic ones (see above)
@@ -85,6 +103,9 @@ function convert(sermonDoc, placed) {
     seriesGraphic: picture('seriesGraphic'),
     seriesBackground: picture('seriesBackground'),
     seriesGraphicPlacements: [...placed],
+    seriesGraphicScaling: scalings.seriesGraphic,
+    seriesBackgroundScaling: scalings.seriesBackground,
+    design,
   });
 }
 
@@ -155,7 +176,7 @@ function showResult(result) {
   byId('warnings-title').textContent = count(result.warnings.length, 'Warning');
   byId('warnings-list').replaceChildren(...result.warnings.map((warning) => element('li', {}, warning)));
 
-  byId('preview-title').textContent = `Preview: ${count(result.slides.length, 'Slide')}`;
+  byId('preview-title').textContent = `Preview: ${count(result.slides.length, 'Slide')} in ${design}`;
   slideList.replaceChildren(...previewItems(result));
 
   byId('result').hidden = false;
@@ -197,7 +218,7 @@ function slideItem(slide, index) {
   item.append(element('span', { class: 'slide-number', 'aria-label': `Slide ${index + 1}` }, String(index + 1)), meta);
   if (slide.kind === 'seriesGraphic') {
     const body = element('div', { class: 'slide-graphic' });
-    if (pictures.seriesGraphic) body.append(element('img', { class: 'thumbnail', src: pictures.seriesGraphic.url, alt: '' }));
+    if (pictures.seriesGraphic) body.append(scaledPicture('seriesGraphic', ''));
     const remove = element('button', {
       type: 'button', class: 'button secondary small', 'data-place': slide.place, 'data-action': 'remove', 'data-focus': `remove:${slide.place}`,
       'aria-label': `Remove the Series graphic at Slide ${index + 1}`,
@@ -240,7 +261,7 @@ for (const input of [wordsRange, wordsNumber]) {
 }
 byId('words-min').textContent = String(WORDS_PER_SLIDE.min);
 byId('words-max').textContent = String(WORDS_PER_SLIDE.max);
-wordsPerSlide = wordsInRange(rememberedWords() ?? wordsPerSlide);
+wordsPerSlide = wordsInRange(remembered(WORDS_KEY) ?? wordsPerSlide);
 showWords();
 
 wordsRange.addEventListener('input', () => setWords(wordsRange.value));
@@ -254,11 +275,7 @@ wordsNumber.addEventListener('change', () => setWords(wordsNumber.value));
 function setWords(value) {
   wordsPerSlide = wordsInRange(value);
   showWords();
-  try {
-    localStorage.setItem(WORDS_KEY, String(wordsPerSlide));
-  } catch (error) {
-    console.warn("Couldn't remember the Words per Slide", error);
-  }
+  remember(WORDS_KEY, wordsPerSlide);
   queueRefresh();
 }
 
@@ -274,15 +291,84 @@ function wordsInRange(value) {
   return Math.min(WORDS_PER_SLIDE.max, Math.max(WORDS_PER_SLIDE.min, number));
 }
 
-function rememberedWords() {
+// ---------- The Design ----------
+
+// A radio group: one Tab stop on the picked Design, the arrow keys move to and pick the next one.
+const designButtons = byId('design-buttons');
+designButtons.append(...DESIGNS.all.map(designButton));
+showDesign();
+
+function designButton({ name, textBox }) {
+  const button = element('button', { type: 'button', role: 'radio', class: 'design-button', 'data-design': name });
+  const screen = element('span', { class: 'design-screen', 'aria-hidden': 'true' });
+  const box = element('span', { class: 'design-box' });
+  const percent = (part, whole) => `${(part / whole) * 100}%`;
+  Object.assign(box.style, {
+    left: percent(textBox.x, DESIGNS.screen.width),
+    top: percent(textBox.y, DESIGNS.screen.height),
+    width: percent(textBox.width, DESIGNS.screen.width),
+    height: percent(textBox.height, DESIGNS.screen.height),
+  });
+  screen.append(box);
+  button.append(screen, element('span', { class: 'design-name' }, name));
+  return button;
+}
+
+designButtons.addEventListener('click', (event) => {
+  const button = event.target.closest('[data-design]');
+  if (button) setDesign(button.dataset.design);
+});
+designButtons.addEventListener('keydown', (event) => {
+  const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+  if (!step) return;
+  event.preventDefault();
+  setDesign(DESIGN_NAMES[(DESIGN_NAMES.indexOf(design) + step + DESIGN_NAMES.length) % DESIGN_NAMES.length]);
+  designButtons.querySelector('[aria-checked="true"]').focus();
+});
+
+function setDesign(name) {
+  if (name === design) return;
+  design = name;
+  showDesign();
+  remember(DESIGN_KEY, design);
+  refresh();
+}
+
+function showDesign() {
+  for (const button of designButtons.children) {
+    const picked = button.dataset.design === design;
+    button.setAttribute('aria-checked', String(picked));
+    button.tabIndex = picked ? 0 : -1;
+  }
+}
+
+// ---------- Remembering settings ----------
+
+function remember(key, value) {
   try {
-    return localStorage.getItem(WORDS_KEY);
+    localStorage.setItem(key, String(value));
+  } catch (error) {
+    console.warn(`Couldn't remember ${key}`, error);
+  }
+}
+
+function remembered(key) {
+  try {
+    return localStorage.getItem(key);
   } catch {
     return null;
   }
 }
 
+// A remembered value that is still one of the choices, else null.
+function rememberedChoice(key, choices) {
+  const value = remembered(key);
+  return choices.includes(value) ? value : null;
+}
+
 // ---------- The Series graphic and Series background ----------
+
+const scalingLink = byId('scaling-link');
 
 for (const setting of document.querySelectorAll('.picture-setting')) {
   const role = setting.dataset.role;
@@ -296,9 +382,62 @@ for (const setting of document.querySelectorAll('.picture-setting')) {
     if (action === 'choose') input.click();
     if (action === 'remove') removePicture(role);
   });
+  setting.addEventListener('change', (event) => {
+    if (event.target.matches('select[data-action="scaling"]')) setScaling(role, event.target.value);
+  });
   showPicker(role);
 }
 loadRememberedPictures();
+
+scalingLink.addEventListener('click', () => {
+  scalingsLinked = !scalingsLinked;
+  remember(LINKED_KEY, scalingsLinked);
+  if (scalingsLinked) setScaling('seriesBackground', scalings.seriesGraphic);
+  else showScalings();
+});
+showScalings();
+
+// Sets a picture's Scaling, and the other's too while they are linked.
+function setScaling(role, scaling) {
+  for (const each of scalingsLinked ? Object.keys(scalings) : [role]) {
+    scalings[each] = scaling;
+    remember(SCALING_KEYS[each], scaling);
+  }
+  showScalings();
+  refresh();
+}
+
+// Brings the Scaling selects, the pictures drawn with them and the link up to date.
+function showScalings() {
+  for (const select of document.querySelectorAll('select[data-action="scaling"]')) select.value = scalings[select.dataset.role];
+  for (const frame of document.querySelectorAll('.thumbnail[data-role]')) frame.className = thumbnailClass(frame.dataset.role);
+  scalingLink.hidden = Object.keys(pictures).length === 0; // nothing to link until a picture is picked
+  scalingLink.setAttribute('aria-pressed', String(scalingsLinked));
+  scalingLink.title = scalingsLinked
+    ? 'Linked: one Scaling sets both. Click to give each picture its own.'
+    : 'Unlinked: each picture has its own Scaling. Click to set the Series background’s to the Series graphic’s.';
+  scalingLink.querySelector('use').setAttribute('href', scalingsLinked ? '#icon-link' : '#icon-link-off');
+}
+
+// The thumbnail's classes for a role's Scaling, from how the Scaling meets the screen and whether it
+// is blurred (see .thumbnail in page.css).
+function thumbnailClass(role) {
+  const { fit, blurred } = SCALINGS.all.find((scaling) => scaling.name === scalings[role]);
+  return `thumbnail ${fit}${blurred ? ' blurred' : ''}`;
+}
+
+// A picture drawn on a small screen with its role's Scaling (see .thumbnail in page.css): the
+// picture, and behind it a blurred copy that shows only for Scale + Blur. alt: '' when decorative.
+function scaledPicture(role, alt) {
+  const frame = element('div', { class: thumbnailClass(role), 'data-role': role });
+  if (alt) frame.setAttribute('role', 'img');
+  if (alt) frame.setAttribute('aria-label', alt);
+  frame.append(
+    element('img', { class: 'blur-fill', src: pictures[role].url, alt: '' }),
+    element('img', { src: pictures[role].url, alt: '' }),
+  );
+  return frame;
+}
 
 async function pickPicture(role, file) {
   byId('picture-message').hidden = true;
@@ -360,13 +499,16 @@ function showPicker(role, focusAction) {
     return node;
   };
   if (picture) {
-    body.append(
-      element('img', { class: 'thumbnail', src: picture.url, alt: `${name}: ${picture.fileName}` }),
-      element('div', { class: 'picture-details' }),
-    );
+    body.append(scaledPicture(role, `${name}: ${picture.fileName}`), element('div', { class: 'picture-details' }));
+    const scalingChoice = element('label', { class: 'scaling-choice' }, 'Scaling');
+    const select = element('select', { 'data-action': 'scaling', 'data-role': role, 'aria-label': `The ${name}'s Scaling` });
+    select.append(...SCALING_NAMES.map((scaling) => element('option', { value: scaling }, scaling)));
+    select.value = scalings[role];
+    scalingChoice.append(select);
     body.lastChild.append(
       element('p', { class: 'picture-name' }, picture.fileName),
       element('p', { class: 'picture-size' }, `${picture.width} × ${picture.height} pixels`),
+      scalingChoice,
       element('div', { class: 'picture-buttons' }),
     );
     body.querySelector('.picture-buttons').append(
@@ -378,6 +520,7 @@ function showPicker(role, focusAction) {
   }
   setting.querySelector('.picture-body')?.remove();
   setting.append(body);
+  showScalings();
   if (focusAction) body.querySelector(`[data-action="${focusAction}"]`).focus();
 }
 

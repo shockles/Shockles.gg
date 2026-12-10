@@ -5,5 +5,6 @@
 export { writeProFile } from './pro-file.js';
 export { writeTextBackup } from './text-backup.js';
 export { downloadFileNames } from './file-names.js';
-export { anyPictureUsed, bundledPictures, pictureFormat } from './pictures.js';
+export { anyPictureUsed, bundledPictures, pictureFormat, SCALINGS } from './pictures.js';
 export { presentationDownload } from './presentation-download.js';
+export { checkDesign, DESIGNS } from './designs.js';

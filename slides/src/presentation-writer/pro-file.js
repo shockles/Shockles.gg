@@ -1,9 +1,9 @@
-// The ProPresenter .pro file: the Presentation's Slides, each copying its design from the Template.
+// The ProPresenter .pro file: the Presentation's Slides, each copying its look from a Template slide.
 //
-// writeProFile({ name, slides }, templateBytes?, pictures?) returns the .pro bytes (Uint8Array).
-// templateBytes is a Template .pro exported from ProPresenter; without one, the built-in design
-// (a copy of the church's hand-made text box) is used. A .pro is a protobuf rv.data.Presentation
-// (see docs/adr/0001-…).
+// writeProFile({ name, slides }, { templateBytes?, design, pictures? }) returns the .pro bytes
+// (Uint8Array). templateBytes is a Template .pro exported from ProPresenter; without one, the built-in
+// Template of the Design named by design is used (see built-in-template.js). A .pro is a protobuf
+// rv.data.Presentation (see docs/adr/0001-…).
 // pictures: the bundled pictures (see pictures.js). With a Series background, every text Slide
 // plays it and each Series graphic Slide plays the Series graphic, on ProPresenter's Media layer
 // under the slide layer, as the church's hand-made Slides do; without one, each Series graphic
@@ -12,23 +12,23 @@
 // Groups come from groupSlides (groups.js), shared with the plain-text backup.
 
 import { Presentation, Cue, UUID, Action } from './propresenter-schema.js';
-import { BUILT_IN_DESIGNS, BUILT_IN_TEMPLATE, RECTANGLE } from './built-in-template.js';
+import { BUILT_IN_SLIDES, builtInTemplate, RECTANGLE } from './built-in-template.js';
 import { plainRtf, replaceRtfText } from './rtf.js';
 import { groupSlides } from './groups.js';
 import { newUuid } from './new-uuid.js';
 import { mediaReference } from './pictures.js';
 import { asBytes } from './bytes.js';
 
-// WHICH TEMPLATE SLIDE IS WHICH DESIGN. Set this when the church's Template arrives.
+// WHICH TEMPLATE SLIDE IS THE VERSE SLIDE AND WHICH THE POINT SLIDE. Set this when a Template arrives.
 //   slide:     the slide's number in the Template, counting from 1 in the order ProPresenter lists them.
 //   text:      the name of the text element that gets the Slide's text, or null for the slide's
 //              first text element.
-//   reference: (Verse design) the name of the text element that gets the Reference, null for the
+//   reference: (Verse slide) the name of the text element that gets the Reference, null for the
 //              slide's second text element, or left out for none. The element is left empty on
 //              Slides without a Reference. With no such element, the Reference goes on the last line
 //              of the Verse text, as on the church's hand-made Slides (where it is the first line).
 // Everything else on those slides (other elements, shapes, background, sizes) is copied as it is.
-const TEMPLATE_DESIGNS = {
+const TEMPLATE_SLIDES = {
   verse: { slide: 1, text: null, reference: null },
   point: { slide: 2, text: null },
 };
@@ -41,18 +41,18 @@ const GROUP_COLORS = {
   seriesGraphic: { red: 0.6, green: 0.3, blue: 0.9, alpha: 1 },
 };
 
-export function writeProFile(presentation, templateBytes, pictures = {}) {
-  const bytes = templateBytes ? asBytes(templateBytes) : BUILT_IN_TEMPLATE;
-  const designs = templateBytes ? TEMPLATE_DESIGNS : BUILT_IN_DESIGNS;
+export function writeProFile(presentation, { templateBytes, design, pictures = {} }) {
+  const bytes = templateBytes ? asBytes(templateBytes) : builtInTemplate(design);
+  const slidesUsed = templateBytes ? TEMPLATE_SLIDES : BUILT_IN_SLIDES;
   const template = Presentation.decode(bytes);
-  const verseDesign = findDesign(template, designs.verse, 'Verse');
-  const pointDesign = findDesign(template, designs.point, 'Point');
+  const verseSlide = findTemplateSlide(template, slidesUsed.verse, 'Verse');
+  const pointSlide = findTemplateSlide(template, slidesUsed.point, 'Point');
 
   const cues = [];
   const cueGroups = groupSlides(presentation.slides).map((group) => {
     const groupCues = group.slides.map((slide) => {
-      if (slide.kind === 'seriesGraphic') return seriesGraphicCue(pointDesign, pictures);
-      return slideCue(slide.kind === 'verse' ? verseDesign : pointDesign, slide, pictures);
+      if (slide.kind === 'seriesGraphic') return seriesGraphicCue(pointSlide, pictures);
+      return slideCue(slide.kind === 'verse' ? verseSlide : pointSlide, slide, pictures);
     });
     cues.push(...groupCues);
     return {
@@ -87,25 +87,25 @@ export function writeProFile(presentation, templateBytes, pictures = {}) {
   return new Uint8Array(encoded.buffer, encoded.byteOffset, encoded.byteLength);
 }
 
-// The Template slide for one design, and which of its elements get the Slide's text and Reference.
-function findDesign(template, { slide, text, reference }, label) {
+// The Template's Verse or Point slide, and which of its elements get the Slide's text and Reference.
+function findTemplateSlide(template, { slide, text, reference }, label) {
   const cues = new Map(template.cues.map((cue) => [cue.uuid?.string?.toUpperCase(), cue]));
   const order = template.cue_groups.flatMap((group) => group.cue_identifiers.map((identifier) => identifier.string.toUpperCase()));
   const cue = cues.get(order[slide - 1]);
-  if (!cue) throw new Error(`The Template has no slide ${slide} for the ${label} design`);
+  if (!cue) throw new Error(`The Template has no slide ${slide} for its ${label} slide`);
   const elements = baseSlide(cue).elements;
   const textElements = elements.filter(isTextElement);
   // The element's index: the one with this name, or else the text element at this place.
   const elementIndex = (name, textIndex) =>
     elements.indexOf(name ? elements.find((slideElement) => slideElement.element?.name === name) : textElements[textIndex]);
-  const design = { cue, text: elementIndex(text, 0), reference: reference !== undefined ? elementIndex(reference, 1) : -1 };
-  if (design.text < 0) throw new Error(`The Template's ${label} design (slide ${slide}) has no text element for the Slide text`);
-  return design;
+  const found = { cue, text: elementIndex(text, 0), reference: reference !== undefined ? elementIndex(reference, 1) : -1 };
+  if (found.text < 0) throw new Error(`The Template's ${label} slide (slide ${slide}) has no text element for the Slide text`);
+  return found;
 }
 
 function baseSlide(cue) {
   const slide = cue.actions?.find((action) => action.slide?.presentation)?.slide.presentation.base_slide;
-  if (!slide) throw new Error('A Template design slide has no slide content');
+  if (!slide) throw new Error('A Template slide has no slide content');
   return slide;
 }
 
@@ -114,33 +114,33 @@ function isTextElement(slideElement) {
   return !!text && (text.rtf_data?.length > 0 || (slideElement.info & 2) !== 0);
 }
 
-// A copy of the design slide holding this Slide's text and Reference: in the Verse design's
-// Reference element, or else on the text's last line (see TEMPLATE_DESIGNS).
-function slideCue(design, slide, { seriesBackground }) {
-  const cue = copyOf(design.cue);
+// A copy of the Template slide holding this Slide's text and Reference: in the Verse slide's
+// Reference element, or else on the text's last line (see TEMPLATE_SLIDES).
+function slideCue(templateSlide, slide, { seriesBackground }) {
+  const cue = copyOf(templateSlide.cue);
   const elements = baseSlide(cue).elements;
-  const hasReferenceElement = design.reference >= 0;
-  setText(elements[design.text], slide.reference && !hasReferenceElement ? `${slide.text}\n${slide.reference}` : slide.text);
-  if (hasReferenceElement) setText(elements[design.reference], slide.reference ?? '');
+  const hasReferenceElement = templateSlide.reference >= 0;
+  setText(elements[templateSlide.text], slide.reference && !hasReferenceElement ? `${slide.text}\n${slide.reference}` : slide.text);
+  if (hasReferenceElement) setText(elements[templateSlide.reference], slide.reference ?? '');
   if (seriesBackground) playOnMediaLayer(cue, seriesBackground);
   return cue;
 }
 
-// A Series graphic Slide. With a Series background, a copy of the design slide keeping only its
+// A Series graphic Slide. With a Series background, a copy of the Point slide keeping only its
 // text element, emptied (as the church's hand-made Slides have it), that plays the Series graphic
 // on the Media layer in the Series background's place until the next text Slide starts it again.
 // Without one, nothing would clear the Media layer after it, so the slide draws the Series graphic
 // itself, filling a slide the size of the Template's slides, and plays no media.
-function seriesGraphicCue(design, { seriesGraphic, seriesBackground }) {
+function seriesGraphicCue(pointSlide, { seriesGraphic, seriesBackground }) {
   if (seriesBackground) {
-    const cue = copyOf(design.cue);
+    const cue = copyOf(pointSlide.cue);
     const slide = baseSlide(cue);
-    slide.elements = [slide.elements[design.text]];
+    slide.elements = [slide.elements[pointSlide.text]];
     setText(slide.elements[0], '');
     playOnMediaLayer(cue, seriesGraphic);
     return cue;
   }
-  const { size } = baseSlide(design.cue);
+  const { size } = baseSlide(pointSlide.cue);
   const graphic = {
     info: 0, // INFO_NONE: a plain element, not one of the Template's
     element: {
@@ -168,9 +168,9 @@ function seriesGraphicCue(design, { seriesGraphic, seriesBackground }) {
   });
 }
 
-// A copy of a design cue with fresh UUIDs and no name or labels.
-function copyOf(designCue) {
-  const cue = Cue.decode(Cue.encode(designCue).finish());
+// A copy of a Template slide's cue with fresh UUIDs and no name or labels.
+function copyOf(templateCue) {
+  const cue = Cue.decode(Cue.encode(templateCue).finish());
   giveFreshUuids(cue);
   cue.name = '';
   for (const action of cue.actions) action.label = null;

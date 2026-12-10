@@ -40,20 +40,22 @@ export function replaceRtfText(templateRtf, text) {
   return `${prefix}${escapeRtf(text)}}`;
 }
 
-// A whole RTF document for `text` in one style, for the built-in design.
+// A whole RTF document for `text` in one style, for the built-in Designs.
 // style: { font, size, bold, color: { red, green, blue } (0-1), alignment: 0 left | 1 right | 2 center,
-//          letterSpacing: extra points between letters, or none when left out }
-export function plainRtf(text, { font, size, bold, color, alignment, letterSpacing }) {
+//          letterSpacing: extra points between letters, or none when left out,
+//          lineSpacing, minimumLineHeight: points, or none when left out,
+//          fontClass: the font table's family class, 'nil' when left out ('swiss' for Helvetica) }
+export function plainRtf(text, { font, size, bold, color, alignment, letterSpacing, lineSpacing, minimumLineHeight, fontClass = 'nil' }) {
   const channels = [color.red, color.green, color.blue];
   const [red255, green255, blue255] = channels.map((channel) => Math.round(channel * 255));
   const [redCss, greenCss, blueCss] = channels.map((channel) => Math.round(channel * 100000));
   return (
     `{\\rtf1\\ansi\\ansicpg1252\\cocoartf2870\n` +
-    `\\cocoatextscaling0\\cocoaplatform0{\\fonttbl\\f0\\fnil\\fcharset0 ${font};}\n` +
+    `\\cocoatextscaling0\\cocoaplatform0{\\fonttbl\\f0\\f${fontClass}\\fcharset0 ${font};}\n` +
     `{\\colortbl;\\red255\\green255\\blue255;\\red${red255}\\green${green255}\\blue${blue255};}\n` +
     `{\\*\\expandedcolortbl;;\\cssrgb\\c${redCss}\\c${greenCss}\\c${blueCss};}\n` +
-    `\\pard\\pardirnatural\\${['ql', 'qr', 'qc', 'qj'][alignment]}\\partightenfactor0\n\n` +
-    `\\f0${bold ? '\\b' : ''}\\fs${Math.round(size * 2)} \\cf2 ${spacing(letterSpacing)}${escapeRtf(text)}}`
+    `\\pard${lineHeights(lineSpacing, minimumLineHeight)}\\pardirnatural\\${['ql', 'qr', 'qc', 'qj'][alignment]}\\partightenfactor0\n\n` +
+    `\\f0${bold ? '\\b' : ''}${fontSize(size)} \\cf2 ${spacing(letterSpacing)}${escapeRtf(text)}}`
   );
 }
 
@@ -61,6 +63,20 @@ export function plainRtf(text, { font, size, bold, color, alignment, letterSpaci
 // in quarter points, \expndtw in twentieths of a point.
 function spacing(points) {
   return points ? `\\kerning1\\expnd${Math.round(points * 4)}\\expndtw${Math.round(points * 20)}\n` : '';
+}
+
+// The font size as ProPresenter writes it: \fs in half points, and for a size between half points
+// \fsmilli in thousandths of a point as well ("\fs144\fsmilli72153" for 72.153 points).
+function fontSize(points) {
+  const halfPoints = Math.round(points * 2);
+  return halfPoints === points * 2 ? `\\fs${halfPoints}` : `\\fs${halfPoints}\\fsmilli${Math.round(points * 1000)}`;
+}
+
+// Line spacing as ProPresenter writes it ("\sl20\slleading200" for a minimum line height of 1 point
+// and 10 points between lines), in twentieths of a point.
+function lineHeights(lineSpacing, minimumLineHeight) {
+  if (!lineSpacing && !minimumLineHeight) return '';
+  return `\\sl${Math.round((minimumLineHeight ?? 0) * 20)}\\slleading${Math.round((lineSpacing ?? 0) * 20)}`;
 }
 
 // Plain text as RTF body text. Line breaks become "\" + newline, as ProPresenter writes them.

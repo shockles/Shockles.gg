@@ -1,20 +1,24 @@
-// The built-in design, used when no Template is given: a copy of the text box of the church's
-// hand-made Slides, which Verses and Points share (described in docs/propresenter-pro-format.md,
-// section 6). It is built as a Template Presentation (one slide, the design of both) and goes
-// through exactly the same copy-from-Template path as a real Template.
+// The built-in Templates, one for each Design (designs.js), used when no Template is given. Each is
+// a Template Presentation of one slide whose one "Text" box is both its Verse slide and its Point
+// slide, so it goes through exactly the same copy-from-Template path as a real Template.
+//
+// builtInTemplate(designName) returns that Design's Template .pro bytes.
+// BUILT_IN_SLIDES: which slide and text element of a built-in Template the Slides copy (the shape:
+// TEMPLATE_SLIDES in pro-file.js).
 
 import { Presentation } from './propresenter-schema.js';
 import { plainRtf } from './rtf.js';
+import { DESIGN_LOOKS, DESIGNS } from './designs.js';
 
-// No Reference element (see TEMPLATE_DESIGNS in pro-file.js for where the Reference goes then).
-export const BUILT_IN_DESIGNS = {
+// No Reference element (see TEMPLATE_SLIDES in pro-file.js for where the Reference goes then).
+export const BUILT_IN_SLIDES = {
   verse: { slide: 1, text: 'Text' },
   point: { slide: 1, text: 'Text' },
 };
 
 const WHITE = { red: 1, green: 1, blue: 1, alpha: 1 };
-const TEXT_STYLE = { font: 'Arial-Black', family: 'Arial Black', size: 87, bold: true, color: WHITE, alignment: 2, letterSpacing: 5 };
-const SHADOW = { angle: 315, offset: 5, radius: 5, color: { alpha: 1 }, opacity: 0.75 };
+// Main Message's shadow, stored on its element and its text but turned off.
+const STORED_SHADOW = { angle: 315, offset: 5, radius: 5, color: { alpha: 1 }, opacity: 0.75 };
 
 let uuidCount = 0;
 const nextUuid = () => ({ string: `00000000-0000-4000-8000-${String(++uuidCount).padStart(12, '0')}` });
@@ -33,6 +37,7 @@ export const RECTANGLE = {
 
 function textElement(name, [x, y, width, height], sample, style) {
   const font = { name: style.font, size: style.size, family: style.family, bold: !!style.bold };
+  const range = { start: 0, end: sample.length };
   return {
     info: 3, // IS_TEMPLATE_ELEMENT | IS_TEXT_ELEMENT
     element: {
@@ -43,18 +48,28 @@ function textElement(name, [x, y, width, height], sample, style) {
       path: RECTANGLE,
       fill: { enable: false, color: { red: 0.13, green: 0.59, blue: 0.95, alpha: 1 } },
       stroke: { width: 3, color: WHITE },
-      shadow: SHADOW,
+      shadow: STORED_SHADOW,
       feather: { radius: 0.05 },
       text: {
         rtf_data: new TextEncoder().encode(plainRtf(sample, style)),
         attributes: {
           font,
+          capitalization: style.capitalization,
           text_solid_fill: style.color,
-          paragraph_style: { alignment: style.alignment, line_height_multiple: 1 },
+          paragraph_style: {
+            alignment: style.alignment,
+            line_height_multiple: 1,
+            line_spacing: style.lineSpacing,
+            minimum_line_height: style.minimumLineHeight,
+          },
           kerning: style.letterSpacing,
-          custom_attributes: [{ range: { start: 0, end: sample.length }, original_font: font }],
+          // setText (pro-file.js) stretches one range of each kind over each Slide's text.
+          custom_attributes: [
+            { range, original_font: font },
+            ...(style.capitalization ? [{ range, capitalization: style.capitalization }] : []),
+          ],
         },
-        shadow: SHADOW,
+        shadow: style.textShadow ?? STORED_SHADOW,
         vertical_alignment: 1, // MIDDLE
         scale_behavior: 2, // SCALE_FONT_DOWN, a safety net for a long Verse
         margins: {},
@@ -80,7 +95,7 @@ function cue(elements) {
         type: 11, // ACTION_TYPE_PRESENTATION_SLIDE
         slide: {
           presentation: {
-            base_slide: { uuid: nextUuid(), size: { width: 1920, height: 1080 }, elements },
+            base_slide: { uuid: nextUuid(), size: DESIGNS.screen, elements },
             chord_chart: { platform: 1 },
           },
         },
@@ -89,8 +104,8 @@ function cue(elements) {
   };
 }
 
-function builtInTemplate() {
-  const design = cue([textElement('Text', [150, 100, 1620, 880], 'Text', TEXT_STYLE)]);
+function templatePresentation(designName, { textBox, style }) {
+  const templateSlide = cue([textElement('Text', textBox, 'Text', style)]);
   return Presentation.fromObject({
     application_info: {
       platform: 1, // MACOS
@@ -98,14 +113,20 @@ function builtInTemplate() {
       application_version: { major_version: 22, minor_version: 1, build: '369164326' },
     },
     uuid: nextUuid(),
-    name: 'Built-in design',
+    name: designName,
     background: { color: { alpha: 1 } },
     chord_chart: { platform: 1 },
     ccli: {},
     timeline: { duration: 300 },
-    cues: [design],
-    cue_groups: [{ group: { uuid: nextUuid(), name: 'Text', color: WHITE, hotKey: {} }, cue_identifiers: [design.uuid] }],
+    cues: [templateSlide],
+    cue_groups: [{ group: { uuid: nextUuid(), name: 'Text', color: WHITE, hotKey: {} }, cue_identifiers: [templateSlide.uuid] }],
   });
 }
 
-export const BUILT_IN_TEMPLATE = Presentation.encode(builtInTemplate()).finish();
+const TEMPLATES = Object.fromEntries(
+  Object.entries(DESIGN_LOOKS).map(([name, look]) => [name, Presentation.encode(templatePresentation(name, look)).finish()]),
+);
+
+export function builtInTemplate(designName) {
+  return TEMPLATES[designName];
+}
