@@ -1,34 +1,42 @@
 // Slide maker: turns the Doc reader's paragraphs into the Presentation's name,
 // its Slides in doc order and its Warnings. It knows nothing about ProPresenter.
 //
-// makeSlides(paragraphs, { fileName, wordsPerSlide, seriesGraphicPlacements }?) returns
-// { name, slides, graphicPlaces, warnings }:
+// makeSlides(paragraphs, { fileName, wordsPerSlide, seriesGraphicPlacements, order, removed }?) returns
+// { name, slides, graphicPlaces, warnings, removed }:
 //   wordsPerSlide: the Words per Slide (WORDS_PER_SLIDE.default when not given; see points.js)
 //   seriesGraphicPlacements: the ids of the graphic places that get a Series graphic Slide
-//   slides:   the Slides in doc order, Series graphic Slides among them (their shape: see slides.js)
+//   order:    the ids of Points and Verses in the order wanted (how it is read: see edits.js);
+//             without it, doc order
+//   removed:  the ids of the Points and Verses to leave out
+//   slides:   the Slides in the edited order, Series graphic Slides among them (their shape: see slides.js)
 //   graphicPlaces: where a Series graphic can go (see series-graphics.js)
-//   warnings: every Warning (plain strings), each also on the Slides it concerns
+//   warnings: every Warning (plain strings), each also on the Slides it concerns; one whose Slides
+//             were all removed is left out
+//   removed (in the result): the removed Points and Verses in doc order, [{ id, slides }], each
+//             Slide as { kind, text }
 
 import { markedPieces, paragraphText } from './marked-text.js';
 import { WORDS_PER_SLIDE, pointSlides } from './points.js';
-import { endingRun, passageAt, passageEndWarnings, passageResumedAt } from './passages.js';
+import { endRuns, passageAt, passageEndWarnings, passageResumedAt } from './passages.js';
 import { addWarning } from './slides.js';
 import { graphicPlaceId, placeSeriesGraphics } from './series-graphics.js';
+import { editedOrder, pointsAndVerses } from './edits.js';
 import { looseVerseAt } from './loose-verses.js';
 import { cueAt } from './cues.js';
 import { labelAt } from './labels.js';
 
 export { WORDS_PER_SLIDE };
 
-export function makeSlides(paragraphs, { fileName, wordsPerSlide = WORDS_PER_SLIDE.default, seriesGraphicPlacements } = {}) {
+export function makeSlides(paragraphs, { fileName, wordsPerSlide = WORDS_PER_SLIDE.default, seriesGraphicPlacements, order, removed } = {}) {
   const slides = [];
+  // Every Warning as { text, slides } (see addWarning in slides.js).
   const warnings = [];
-  // The id of the graphic place before each Slide that has one.
-  const placeBefore = new Map();
-  // Every Passage's Verse Slides: a Series graphic placed after one ends that run of its Passage.
-  const passageVerses = new Set();
+  // Where the doc has each Passage's Verse Slides, for endRuns (see passages.js).
+  const runOf = new Map();
+  // places[k] is the id of the graphic place before made.slides[k], or empty where there is none
+  // (inside a split Point or a Passage without verse numbers): that Slide is part of the one before.
   const add = (made, places = []) => {
-    made.slides.forEach((madeSlide, k) => places[k] && placeBefore.set(madeSlide, places[k]));
+    made.slides.forEach((madeSlide, k) => (madeSlide.id = places[k] ?? made.slides[k - 1].id));
     slides.push(...made.slides);
     warnings.push(...made.warnings);
   };
@@ -36,8 +44,8 @@ export function makeSlides(paragraphs, { fileName, wordsPerSlide = WORDS_PER_SLI
   // warningsAt }, warningsAt being where its whole-Passage Warnings go in the list.
   let passage = null;
   const addRun = (run) => {
+    run.slides.forEach((madeSlide, k) => runOf.set(madeSlide, { run, at: slides.length + k }));
     add(run, run.places);
-    for (const madeSlide of run.slides) passageVerses.add(madeSlide);
     passage.verses.push(...run.verses);
     passage.slides.push(...run.slides);
     passage.warningsAt = warnings.length;
@@ -95,8 +103,26 @@ export function makeSlides(paragraphs, { fileName, wordsPerSlide = WORDS_PER_SLI
     add(point, [graphicPlaceId(i)]);
   }
   endPassage();
-  const endRun = (before) => (passageVerses.has(before) ? endingRun(before) : before);
-  return { name: presentationName(paragraphs, fileName), ...placeSeriesGraphics(slides, { placeBefore, endRun }, seriesGraphicPlacements), warnings };
+
+  const edited = editedOrder(pointsAndVerses(slides), { order, removed });
+  const slidesStillThere = new Set(edited.filter((pointOrVerse) => !pointOrVerse.removed).flatMap((pointOrVerse) => pointOrVerse.slides));
+  const placedSlides = placeSeriesGraphics(edited, seriesGraphicPlacements);
+  return {
+    name: presentationName(paragraphs, fileName),
+    slides: endRuns(placedSlides.slides, runOf),
+    graphicPlaces: placedSlides.graphicPlaces,
+    // Which Warnings stay: see addWarning in slides.js.
+    warnings: warnings.filter((warning) => !warning.slides.length || warning.slides.some((concerned) => slidesStillThere.has(concerned))).map((warning) => warning.text),
+    removed: removedInDocOrder(slides, edited),
+  };
+}
+
+// The removed Points and Verses in doc order, each Slide as { kind, text }.
+function removedInDocOrder(slides, edited) {
+  const removedIds = new Set(edited.filter((pointOrVerse) => pointOrVerse.removed).map((pointOrVerse) => pointOrVerse.id));
+  return pointsAndVerses(slides)
+    .filter((pointOrVerse) => removedIds.has(pointOrVerse.id))
+    .map(({ id, slides: own }) => ({ id, slides: own.map(({ kind, text }) => ({ kind, text })) }));
 }
 
 // The name a Presentation gets when its Sermon Doc has no text at all.

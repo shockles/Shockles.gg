@@ -21,6 +21,9 @@
     <symbol id="icon-photo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m21 16-5-5-9 8"/></symbol>
     <symbol id="icon-link" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
     <symbol id="icon-link-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15.5 13.2 18.7 10a4 4 0 0 0-5.7-5.7l-1.6 1.6"/><path d="M8.5 10.8 5.3 14a4 4 0 0 0 5.7 5.7l1.6-1.6"/><path d="M4 4l16 16"/></symbol>
+    <symbol id="icon-grip" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></symbol>
+    <symbol id="icon-undo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
+    <symbol id="icon-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></symbol>
     <symbol id="icon-triangle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></symbol>
   </svg>
 
@@ -115,7 +118,15 @@
           <ul id="warnings-list"></ul>
         </div>
 
-        <h3 class="section-label" id="preview-title"></h3>
+        <div class="preview-head">
+          <h3 class="section-label" id="preview-title"></h3>
+          <button type="button" class="button secondary small" id="doc-order" hidden><svg aria-hidden="true"><use href="#icon-undo"/></svg>Back to the doc’s order</button>
+        </div>
+        <div class="removed" id="removed" hidden>
+          <button type="button" class="removed-toggle" id="removed-toggle" aria-expanded="false" aria-controls="removed-list" data-focus="removed"><svg aria-hidden="true"><use href="#icon-chevron"/></svg><span id="removed-count"></span></button>
+          <ul class="removed-list" id="removed-list" hidden></ul>
+        </div>
+        <p class="setting-hint preview-hint" id="move-help">Drag a Point or Verse by its handle, or focus the handle and use ↑ and ↓, to move it. Removed ones stay out of the download until restored.</p>
         <ol class="slides" id="slides" aria-labelledby="preview-title"></ol>
 
         <div class="downloads glass">

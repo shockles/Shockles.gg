@@ -2,25 +2,28 @@
 //
 // graphicPlaces, the one description of their shape; other comments point here:
 // [{ id, before, placed, automatic }], every graphic place in Slide order.
-//   id:     what a Series graphic placement names (see graphicPlaceId and LAST_PLACE below)
+//   id:     what a Series graphic placement names (see graphicPlaceId, FIRST_PLACE and LAST_PLACE below)
 //   before: the index in the Slides of the Slide right after the place: its Series graphic Slide when
 //           it has one, slides.length for the place after the last Slide
-//   placed: whether a Series graphic Slide is placed there
+//   placed: whether a Series graphic Slide is there
 //   automatic: whether a Series graphic goes there by itself once one is picked (which places do: see
 //              Graphic place in GLOSSARY.md)
 
 import { seriesGraphicSlide } from './slides.js';
 
 /**
- * The id of the graphic place before a Point or a Verse. It depends only on where that Point or
- * Verse sits in the Sermon Doc: the index of the paragraph it starts in, and how many Verses start
- * earlier in that paragraph (0 for a Point), so the same doc gives the same ids at any Words per Slide.
+ * The id of the graphic place before a Point or a Verse, which is also that Point or Verse's own id
+ * (see the Slide's id in slides.js). It depends only on where that Point or Verse sits in the Sermon
+ * Doc: the index of the paragraph it starts in, and how many Verses start earlier in that paragraph
+ * (0 for a Point), so the same doc gives the same ids at any Words per Slide.
  */
 export function graphicPlaceId(paragraph, earlierInParagraph = 0) {
   return `${paragraph}.${earlierInParagraph}`;
 }
 
-// The id of the graphic place after the last Slide.
+// The id of the graphic place before the first Slide, whatever Point or Verse is first, and the id
+// of the one after the last Slide. Every other place is named by the Point or Verse after it.
+const FIRST_PLACE = 'start';
 const LAST_PLACE = 'end';
 
 // Whether the graphic place between these two text Slides (null past either end) is automatic.
@@ -28,29 +31,39 @@ const isAutomatic = (slideBefore, slideAfter) =>
   Boolean(slideBefore || slideAfter) && (!slideBefore || !slideAfter || slideBefore.kind === 'point' || slideAfter.kind === 'point');
 
 /**
- * The Slides with a Series graphic Slide in each place named in placements, and the graphic places
- * (see above): { slides, graphicPlaces }. placeBefore maps each text Slide with a place before it to that
- * place's id, and endRun gives a Slide as it is with a Series graphic after it: a Series graphic
- * ends a run of a Passage, so a Verse of one carries the Reference (see endingRun in passages.js).
+ * The Slides with the Series graphic Slides placements call for, and the graphic places (see above):
+ * { slides, graphicPlaces }. pointsAndVerses is every Point and Verse in the edited order, removed
+ * ones included: [{ id, slides, removed }] (see edits.js).
+ *   - The place before the first Slide is the first place, whatever is first, so its Series graphic
+ *     stays first; one placed before the Point or Verse that is now first shows there too.
+ *   - Every other place is named by the Point or Verse after it, so its Series graphic moves with it.
+ *   - A removed Point or Verse has no place: its Series graphic shows in the next place there is.
+ *   - Two placements in one place make one Series graphic Slide, which names both.
  * A placement that isn't a place here is ignored, and a repeated one makes one Slide.
  */
-export function placeSeriesGraphics(textSlides, { placeBefore, endRun }, placements = []) {
+export function placeSeriesGraphics(pointsAndVerses, placements = []) {
   const placed = new Set(placements);
   const slides = [];
   const graphicPlaces = [];
   let lastTextSlide = null; // the last Slide that isn't a Series graphic
-  const addPlace = (id, next) => {
-    graphicPlaces.push({ id, before: slides.length, placed: placed.has(id), automatic: isAutomatic(lastTextSlide, next) });
-    if (!placed.has(id)) return;
-    const previous = slides.at(-1);
-    if (previous) slides[slides.length - 1] = endRun(previous);
-    slides.push(seriesGraphicSlide(id));
+  let waiting = []; // the placements before removed Points and Verses since the last place
+  const addPlace = (id, next, alsoHere = []) => {
+    const here = [...waiting, ...[id, ...alsoHere].filter((placement) => placed.has(placement))];
+    waiting = [];
+    graphicPlaces.push({ id, before: slides.length, placed: here.length > 0, automatic: isAutomatic(lastTextSlide, next) });
+    if (here.length) slides.push(seriesGraphicSlide(id, here));
   };
-  for (const textSlide of textSlides) {
-    if (placeBefore.has(textSlide)) addPlace(placeBefore.get(textSlide), textSlide);
-    slides.push(textSlide);
-    lastTextSlide = textSlide;
+  for (const { id, slides: own, removed } of pointsAndVerses) {
+    if (removed) {
+      if (placed.has(id)) waiting.push(id);
+      continue;
+    }
+    if (lastTextSlide) addPlace(id, own[0]);
+    else addPlace(FIRST_PLACE, own[0], [id]);
+    slides.push(...own);
+    lastTextSlide = own.at(-1);
   }
-  addPlace(LAST_PLACE, null);
+  // With every Point and Verse removed, the first place is the last.
+  addPlace(LAST_PLACE, null, lastTextSlide ? [] : [FIRST_PLACE]);
   return { slides, graphicPlaces };
 }

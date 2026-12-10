@@ -1,5 +1,5 @@
 // Passages: a Reference line plus the Marked paragraphs after it, one Verse Slide
-// per Verse, all grouped by the Reference, the Reference on the last Verse of each run (see endingRun).
+// per Verse, all grouped by the Reference, the Reference on the last Verse of each run (see endRuns).
 
 import {
   LEADING_BULLETS,
@@ -76,16 +76,31 @@ export function passageEndWarnings({ reference, verses }, wordsPerSlide) {
 }
 
 /**
- * A Passage's Verse Slide as it is when it ends a run of the Passage: carrying the Reference, which
- * its group already names. A run ends where the Passage stops for speaker notes or a Series graphic,
- * or is over. The one place this rule lives.
+ * The Slides, with the Reference on each Verse of a Passage that ends a run of it. runOf maps each
+ * Passage's Verse Slide to where the Sermon Doc has it: { run, at }, run being the run (passageAt or
+ * passageResumedAt) it was found in and at its place in the doc's Slides. A Verse carries its run on
+ * into the next Slide only when that Slide is a Verse from the same run that comes later in the doc;
+ * anything else ends the run: speaker notes in the doc, a Series graphic, the end, or a move. So
+ * removing a Verse from the middle of a run doesn't split it, and moving a Verse ahead of an earlier
+ * one does. The one place this rule lives.
  */
-export function endingRun(verseSlide) {
+export function endRuns(slides, runOf) {
+  return slides.map((verseSlide, i) => {
+    const here = runOf.get(verseSlide);
+    if (!here) return verseSlide;
+    const next = runOf.get(slides[i + 1]);
+    return next?.run === here.run && next.at > here.at ? verseSlide : endingRun(verseSlide);
+  });
+}
+
+// A Passage's Verse Slide as it is when it ends a run of the Passage: carrying the Reference, which
+// its group already names.
+function endingRun(verseSlide) {
   return { ...verseSlide, reference: verseSlide.group };
 }
 
-// One run of a Passage: the paragraphs from `from` on that carry it, one Verse Slide per Verse,
-// the run's last Verse ending it (see endingRun).
+// One run of a Passage: the paragraphs from `from` on that carry it, one Verse Slide per Verse
+// (which of them carry the Reference: see endRuns).
 // firstText, when given, is the start of the run's first Verse from the Reference's own line.
 function passageRun(paragraphs, from, color, reference, wordsPerSlide, firstText = null) {
   let next = from;
@@ -114,10 +129,7 @@ function passageRun(paragraphs, from, color, reference, wordsPerSlide, firstText
     // Its one graphic place is before its first Slide: its sentence breaks move with the Words per Slide.
     places = verses.map((_, i) => (i === 0 ? places[0] : null));
   }
-  const slides = verses.map((verse, i) => {
-    const verseSlide = slide('verse', verseSlideText(verse.number, verse.text), reference.display);
-    return i === verses.length - 1 ? endingRun(verseSlide) : verseSlide;
-  });
+  const slides = verses.map((verse) => slide('verse', verseSlideText(verse.number, verse.text), reference.display));
   const warnings = [];
   for (const text of texts.filter((t) => t.joined)) {
     // Unmarked words sat between Marked ones; the guess is that the Marked parts belong together.
