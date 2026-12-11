@@ -9,12 +9,17 @@
 // under the slide layer, as the church's hand-made Slides do; without one, each Series graphic
 // Slide draws the Series graphic itself, so nothing stays on the Media layer (see docs/adr/0004-…).
 //
-// Groups come from groupSlides (groups.js), shared with the plain-text backup.
+// Groups come from groupSlides (groups.js), shared with the plain-text backup, and their colors
+// from GROUP_COLORS there.
+//
+// screenTexts({ slides }, { templateBytes?, design }) returns, for each Slide, the text its text
+// element gets in that .pro (see slideText), '' for a Series graphic Slide, so ISM Slides draws
+// its Preview's tiles with the same text.
 
 import { Presentation, Cue, UUID, Action } from './propresenter-schema.js';
 import { BUILT_IN_SLIDES, builtInTemplate, RECTANGLE } from './built-in-template.js';
 import { plainRtf, replaceRtfText } from './rtf.js';
-import { groupSlides } from './groups.js';
+import { GROUP_COLORS, groupSlides } from './groups.js';
 import { newUuid } from './new-uuid.js';
 import { mediaReference } from './pictures.js';
 import { asBytes } from './bytes.js';
@@ -33,20 +38,8 @@ const TEMPLATE_SLIDES = {
   point: { slide: 2, text: null },
 };
 
-// Group colors (red, green, blue from 0 to 1): every Passage and Loose verse group in one color,
-// every Point group in a second color, every Series graphic group in a third.
-const GROUP_COLORS = {
-  verse: { red: 0.2, green: 0.5, blue: 1, alpha: 1 },
-  point: { red: 1, green: 0.6, blue: 0.1, alpha: 1 },
-  seriesGraphic: { red: 0.6, green: 0.3, blue: 0.9, alpha: 1 },
-};
-
 export function writeProFile(presentation, { templateBytes, design, pictures = {} }) {
-  const bytes = templateBytes ? asBytes(templateBytes) : builtInTemplate(design);
-  const slidesUsed = templateBytes ? TEMPLATE_SLIDES : BUILT_IN_SLIDES;
-  const template = Presentation.decode(bytes);
-  const verseSlide = findTemplateSlide(template, slidesUsed.verse, 'Verse');
-  const pointSlide = findTemplateSlide(template, slidesUsed.point, 'Point');
+  const { bytes, verseSlide, pointSlide } = templateSlides(templateBytes, design);
 
   const cues = [];
   const cueGroups = groupSlides(presentation.slides).map((group) => {
@@ -87,6 +80,19 @@ export function writeProFile(presentation, { templateBytes, design, pictures = {
   return new Uint8Array(encoded.buffer, encoded.byteOffset, encoded.byteLength);
 }
 
+export function screenTexts(presentation, { templateBytes, design }) {
+  const { verseSlide, pointSlide } = templateSlides(templateBytes, design);
+  return presentation.slides.map((slide) => (slide.kind === 'seriesGraphic' ? '' : slideText(slide.kind === 'verse' ? verseSlide : pointSlide, slide)));
+}
+
+// The Template's bytes (the given one, or else the Design's built-in one) and its Verse and Point slides.
+function templateSlides(templateBytes, design) {
+  const bytes = templateBytes ? asBytes(templateBytes) : builtInTemplate(design);
+  const slidesUsed = templateBytes ? TEMPLATE_SLIDES : BUILT_IN_SLIDES;
+  const template = Presentation.decode(bytes);
+  return { bytes, verseSlide: findTemplateSlide(template, slidesUsed.verse, 'Verse'), pointSlide: findTemplateSlide(template, slidesUsed.point, 'Point') };
+}
+
 // The Template's Verse or Point slide, and which of its elements get the Slide's text and Reference.
 function findTemplateSlide(template, { slide, text, reference }, label) {
   const cues = new Map(template.cues.map((cue) => [cue.uuid?.string?.toUpperCase(), cue]));
@@ -114,14 +120,19 @@ function isTextElement(slideElement) {
   return !!text && (text.rtf_data?.length > 0 || (slideElement.info & 2) !== 0);
 }
 
+// What a text Slide's text element gets: its text, and its Reference on the text's last line when
+// the Template slide has no Reference element for it (see TEMPLATE_SLIDES).
+function slideText(templateSlide, slide) {
+  return slide.reference && templateSlide.reference < 0 ? `${slide.text}\n${slide.reference}` : slide.text;
+}
+
 // A copy of the Template slide holding this Slide's text and Reference: in the Verse slide's
-// Reference element, or else on the text's last line (see TEMPLATE_SLIDES).
+// Reference element, or else on the text's last line (see slideText).
 function slideCue(templateSlide, slide, { seriesBackground }) {
   const cue = copyOf(templateSlide.cue);
   const elements = baseSlide(cue).elements;
-  const hasReferenceElement = templateSlide.reference >= 0;
-  setText(elements[templateSlide.text], slide.reference && !hasReferenceElement ? `${slide.text}\n${slide.reference}` : slide.text);
-  if (hasReferenceElement) setText(elements[templateSlide.reference], slide.reference ?? '');
+  setText(elements[templateSlide.text], slideText(templateSlide, slide));
+  if (templateSlide.reference >= 0) setText(elements[templateSlide.reference], slide.reference ?? '');
   if (seriesBackground) playOnMediaLayer(cue, seriesBackground);
   return cue;
 }

@@ -20,12 +20,12 @@ import { WORDS_PER_SLIDE, pointSlides } from './points.js';
 import { endRuns, passageAt, passageEndWarnings, passageResumedAt } from './passages.js';
 import { addWarning } from './slides.js';
 import { graphicPlaceId, placeSeriesGraphics } from './series-graphics.js';
-import { editedOrder, pointsAndVerses } from './edits.js';
+import { canDropSelection, editedOrder, moveInOrder, moveSelectionInOrder, pointsAndVerses, removeFromOrder, restoreToOrder } from './edits.js';
 import { looseVerseAt } from './loose-verses.js';
 import { cueAt } from './cues.js';
 import { labelAt } from './labels.js';
 
-export { WORDS_PER_SLIDE };
+export { canDropSelection, moveInOrder, moveSelectionInOrder, removeFromOrder, restoreToOrder, WORDS_PER_SLIDE };
 
 export function makeSlides(paragraphs, { fileName, wordsPerSlide = WORDS_PER_SLIDE.default, seriesGraphicPlacements, order, removed } = {}) {
   const slides = [];

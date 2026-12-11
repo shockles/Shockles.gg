@@ -17,7 +17,9 @@
 // Preview each Point and Verse is a block of its Slides (the Slides with one id, as the result has
 // them), with a handle to drag or move with ↑/↓ and a Remove button.
 
-import { convertSermonDoc, DESIGNS, pictureFormat, SCALINGS, WORDS_PER_SLIDE } from './convert-sermon-doc.js';
+import {
+  convertSermonDoc, DESIGNS, moveInOrder, pictureFormat, removeFromOrder, restoreToOrder, SCALINGS, WORDS_PER_SLIDE,
+} from './convert-sermon-doc.js';
 
 const DOWNLOAD_HELP = 'In Google Docs, choose File → Download → Microsoft Word (.docx), then drop that file here.';
 const KIND_NAMES = { verse: 'Verse', point: 'Point', seriesGraphic: 'Series graphic' };
@@ -53,8 +55,8 @@ let placements = new Set(); // graphic place ids with a Series graphic
 // The ids of every Point and Verse, removed ones included, in the order wanted; empty for doc order.
 // Removed ones keep their place in it, so a restored one comes back where it was.
 let order = [];
-let removed = new Set(); // the ids of the removed Points and Verses
-let docOrder = []; // the ids in doc order, from when the first edit started the order
+let removed = []; // the ids of the removed Points and Verses
+let docOrder = []; // the ids in doc order, taken from the Preview while there are no edits
 let removedListOpen = false;
 let automaticPlacementsDue = false; // the next refresh with a Series graphic places the automatic ones (see above)
 let downloadUrls = [];
@@ -99,7 +101,7 @@ async function handleFiles(files) {
   doc = sermonDoc;
   placements = new Set();
   order = [];
-  removed = new Set();
+  removed = [];
   removedListOpen = false;
   automaticPlacementsDue = true;
   refresh();
@@ -121,7 +123,7 @@ function convert(sermonDoc, placed) {
     seriesBackgroundScaling: scalings.seriesBackground,
     design,
     order,
-    removed: [...removed],
+    removed,
   });
 }
 
@@ -193,7 +195,7 @@ function showResult(result) {
   byId('warnings-list').replaceChildren(...result.warnings.map((warning) => element('li', {}, warning)));
 
   byId('preview-title').textContent = `Preview: ${count(result.slides.length, 'Slide')} in ${design}`;
-  byId('doc-order').hidden = order.length === 0 && removed.size === 0;
+  byId('doc-order').hidden = order.length === 0 && removed.length === 0;
   showRemoved(result.removed);
   slideList.replaceChildren(...previewItems(result));
 
@@ -310,50 +312,30 @@ function shownBlocks() {
   return [...slideList.querySelectorAll('li.block')].map((block) => block.dataset.block);
 }
 
-// The first edit starts the order from the Preview, which then holds every Point and Verse in doc
-// order (nothing is removed before the first edit).
-function startOrder() {
-  if (order.length > 0) return;
-  order = shownBlocks();
-  docOrder = [...order];
+// Changes the edits with moveInOrder, removeFromOrder or restoreToOrder (how each works: see
+// slide-maker/edits.js), converting again only when they changed.
+function edit(change, args, focusKey) {
+  if (order.length === 0) docOrder = shownBlocks(); // with no edits the Preview is in doc order
+  const edited = change({ docOrder, order, removed, ...args });
+  if (edited.order === order && edited.removed === removed) return;
+  ({ order, removed } = edited);
+  refresh(focusKey);
 }
 
-// Back in the doc's order with nothing removed is no edit at all, so Back to the doc's order hides.
-function forgetEmptyEdits() {
-  if (removed.size === 0 && order.join(' ') === docOrder.join(' ')) order = [];
-}
-
-// Moves a Point or Verse into the gap before the gap-th block of the Preview (after the last when
-// gap is the number of blocks). Between two blocks it goes in ahead of any removed Points and Verses
-// there, so a Series graphic placed before one of those, which shows before the next block, stays
-// with that block, as the drop line showed. At the start it goes in after them: their Series
-// graphics show in the first place, which stays first.
-function moveBlock(blockId, gap) {
-  const shown = shownBlocks();
-  const from = shown.indexOf(blockId);
-  if (from === -1 || gap < 0 || gap > shown.length || gap === from || gap === from + 1) return;
-  startOrder();
-  const moved = order.filter((id) => id !== blockId);
-  let at = gap < shown.length ? moved.indexOf(shown[gap]) : moved.indexOf(shown.at(-1)) + 1;
-  if (gap > 0 && gap < shown.length) while (removed.has(moved[at - 1])) at--;
-  moved.splice(at, 0, blockId);
-  order = moved;
-  forgetEmptyEdits();
-  refresh(`move:${blockId}`);
+// where: { gap }, the gap before the gap-th block of the Preview (after the last when gap is the
+// number of blocks), as the drop line shows it; or { step }, -1 or 1 for ↑ or ↓.
+function moveBlock(blockId, where) {
+  edit(moveInOrder, { id: blockId, ...where }, `move:${blockId}`);
 }
 
 function removeBlock(blockId) {
   const shown = shownBlocks();
   const next = shown[shown.indexOf(blockId) + 1];
-  startOrder();
-  removed.add(blockId);
-  refresh(next ? `move:${next}` : 'removed');
+  edit(removeFromOrder, { id: blockId }, next ? `move:${next}` : 'removed');
 }
 
 function restoreBlock(blockId) {
-  removed.delete(blockId);
-  forgetEmptyEdits();
-  refresh(`move:${blockId}`);
+  edit(restoreToOrder, { id: blockId }, `move:${blockId}`);
 }
 
 // The "3 removed" line and, when open, the list of removed Points and Verses with their Restore buttons.
@@ -392,7 +374,7 @@ byId('removed-list').addEventListener('click', (event) => {
 
 byId('doc-order').addEventListener('click', () => {
   order = [];
-  removed = new Set();
+  removed = [];
   refresh();
   slideList.querySelector('.block-handle')?.focus();
 });
@@ -403,8 +385,7 @@ slideList.addEventListener('keydown', (event) => {
   const step = { ArrowUp: -1, ArrowDown: 1 }[event.key];
   if (!handle || !step) return;
   event.preventDefault();
-  const from = shownBlocks().indexOf(handle.dataset.block);
-  moveBlock(handle.dataset.block, step < 0 ? from - 1 : from + 2);
+  moveBlock(handle.dataset.block, { step });
 });
 
 // Dragging a handle, with a mouse or a finger: a line shows where the block will land, and the
@@ -440,7 +421,7 @@ slideList.addEventListener('pointerup', (event) => {
   if (!drag || event.pointerId !== drag.pointerId) return;
   const { blockId, gap } = drag;
   endDrag();
-  if (gap !== null) moveBlock(blockId, gap);
+  if (gap !== null) moveBlock(blockId, { gap });
 });
 slideList.addEventListener('pointercancel', endDrag);
 

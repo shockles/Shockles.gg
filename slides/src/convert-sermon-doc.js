@@ -2,7 +2,7 @@
 //
 // convertSermonDoc(docxBytes, templateBytes?, { fileName, wordsPerSlide, seriesGraphic, seriesGraphicPlacements, seriesBackground,
 //                  seriesGraphicScaling, seriesBackgroundScaling, design, order, removed }?)
-// returns { name, slides, graphicPlaces, warnings, removed, pro, text, textLeavesOutPictures, fileNames }
+// returns { name, slides, screenTexts, groups, graphicPlaces, warnings, removed, pro, text, textLeavesOutPictures, fileNames }
 // docxBytes, templateBytes: Uint8Array or ArrayBuffer. templateBytes is the Template .pro; without
 //           it the Design's built-in Template is used (see presentation-writer/pro-file.js for which
 //           of its slides is the Verse slide and which the Point slide).
@@ -27,6 +27,13 @@
 //           Every Verse and Point Slide plays it on ProPresenter's Media layer (see pro-file.js).
 // name:     the Presentation's name (see presentationName in slide-maker/index.js)
 // slides:   the Slides in the edited order, Series graphic Slides among them (their shape: see slide-maker/slides.js)
+// screenTexts: one string per Slide in slides, the text its text box shows on screen, as the .pro
+//           has it: the Slide's text, with the Reference as its last line when the Template's Verse
+//           slide has no Reference element (no built-in Design's has; with a Template that has one,
+//           the Reference goes in that element instead), and '' for a Series graphic Slide (see
+//           screenTexts in presentation-writer/pro-file.js). ISM Slides' tiles draw it.
+// groups:   the Presentation's groups in order, as the .pro has them, each with the index of its
+//           first Slide and how many it has (the shape: see presentationGroups in presentation-writer/groups.js)
 // graphicPlaces: every place a Series graphic can go (their shape: see slide-maker/series-graphics.js)
 // warnings: every Warning, as plain strings, except those whose Slides were all removed
 // removed (in the result): the removed Points and Verses in doc order, with their Slides (the
@@ -42,28 +49,49 @@
 // WORDS_PER_SLIDE: { min, max, default }, the Words per Slide range the page offers and its starting value.
 // SCALINGS: the Scalings the page offers, in ProPresenter's names, each with how it meets the screen
 //           (its shape: see presentation-writer/pictures.js).
-// DESIGNS: the Designs the page offers, with where each one's text box sits on the screen (its
-//           shape: see presentation-writer/designs.js).
+// DESIGNS: the Designs the page offers, with where each one's text box sits on the screen and how
+//           its text looks (its shape: see presentation-writer/designs.js).
+// GROUP_COLORS: the color of each kind of group in the .pro, Verses (Passages and Loose verses),
+//           Points and Series graphics, so ISM Slides colors its Preview to match (the shape: see
+//           presentation-writer/groups.js).
 //
 // pictureFormat(bytes) tells the page whether a picked file can be the Series graphic or Series
 // background before it is used: 'png' or 'jpeg' by its first bytes, or null for anything else.
+//
+// moveInOrder({ docOrder, order, removed, id, gap | step }), removeFromOrder({ docOrder, order, removed, id })
+// and restoreToOrder({ docOrder, order, removed, id }) say how moving, removing or restoring a Point
+// or Verse in the Preview changes the edits the page keeps and passes back as order and removed;
+// each returns the new { order, removed } (how: see slide-maker/edits.js). docOrder is the ids in
+// doc order, as the Preview shows them before any edit.
+//
+// moveSelectionInOrder({ docOrder, order, removed, placements, selection, gap | step }) says how
+// moving a selection of Points, Verses and Series graphics into a gap of ISM Slides' Preview, or one
+// item earlier or later, changes the edits and the Series graphic placements; it returns the new
+// { order, removed, placements } and the moved selection, its Series graphics under their new places.
+// canDropSelection({ docOrder, order, removed, placements, selection, gap }) says whether that gap
+// can take the selection, so the app draws no drop bar where the move would change nothing. The
+// selection is { ids, placements }, and gap counts the Preview's Points, Verses and Series graphic
+// Slides (all of it: see slide-maker/edits.js).
 
 import { readSermonDoc } from './doc-reader.js';
-import { makeSlides, WORDS_PER_SLIDE } from './slide-maker/index.js';
+import { canDropSelection, makeSlides, moveInOrder, moveSelectionInOrder, removeFromOrder, restoreToOrder, WORDS_PER_SLIDE } from './slide-maker/index.js';
 import {
   anyPictureUsed,
   bundledPictures,
   checkDesign,
   DESIGNS,
   downloadFileNames,
+  GROUP_COLORS,
   presentationDownload,
   pictureFormat,
+  presentationGroups,
   SCALINGS,
+  screenTexts,
   writeProFile,
   writeTextBackup,
 } from './presentation-writer/index.js';
 
-export { DESIGNS, pictureFormat, SCALINGS, WORDS_PER_SLIDE };
+export { canDropSelection, DESIGNS, GROUP_COLORS, moveInOrder, moveSelectionInOrder, pictureFormat, removeFromOrder, restoreToOrder, SCALINGS, WORDS_PER_SLIDE };
 
 export function convertSermonDoc(
   docxBytes,
@@ -95,6 +123,8 @@ export function convertSermonDoc(
   const download = presentationDownload(fileNames, writeProFile(presentation, { templateBytes, design, pictures }), pictures);
   return {
     ...presentation,
+    screenTexts: screenTexts(presentation, { templateBytes, design }),
+    groups: presentationGroups(presentation.slides),
     pro: download.bytes,
     text: writeTextBackup(presentation),
     textLeavesOutPictures: anyPictureUsed(pictures),

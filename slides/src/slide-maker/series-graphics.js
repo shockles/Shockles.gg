@@ -23,8 +23,8 @@ export function graphicPlaceId(paragraph, earlierInParagraph = 0) {
 
 // The id of the graphic place before the first Slide, whatever Point or Verse is first, and the id
 // of the one after the last Slide. Every other place is named by the Point or Verse after it.
-const FIRST_PLACE = 'start';
-const LAST_PLACE = 'end';
+export const FIRST_PLACE = 'start';
+export const LAST_PLACE = 'end';
 
 // Whether the graphic place between these two text Slides (null past either end) is automatic.
 const isAutomatic = (slideBefore, slideAfter) =>

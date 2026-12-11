@@ -2,9 +2,15 @@
 // Slides, and Warehouse High and Warehouse Higher, copied from the Warehouse exports (all described
 // in docs/propresenter-pro-format.md, section 6). built-in-template.js builds each into a Template.
 //
-// DESIGNS: { default, screen: { width, height }, all: [{ name, textBox: { x, y, width, height } }] },
+// DESIGNS: { default, screen: { width, height }, all: [{ name, textBox: { x, y, width, height }, text }] },
 // the Designs in the order the page offers them, each with where its text box sits on a screen of
-// that size, and the Design used when none is picked.
+// that size and how its text looks, and the Design used when none is picked. text is
+// { font, size, letterSpacing, lineSpacing, allCaps, shadow }: the font's PostScript name, its size
+// and the space between letters and between lines in points on that screen, whether it is in
+// capitals, and its shadow ({ angle, offset, radius, opacity }, black, the angle in degrees
+// counterclockwise from pointing right as ProPresenter has it, so 315 falls down and to the right)
+// or null. The text is white, centered, in the middle of its box, and shrunk to fit it when too
+// long (ProPresenter's scale down), so ISM Slides draws its Preview's tiles as the Slides will look.
 // DESIGN_LOOKS: each Design's text box and text style, by name (the shape: below).
 // checkDesign(name) refuses a name that isn't a Design, with a message naming them.
 
@@ -36,7 +42,18 @@ export const DESIGN_LOOKS = {
 export const DESIGNS = {
   default: 'Main Message',
   screen: SCREEN,
-  all: Object.entries(DESIGN_LOOKS).map(([name, { textBox: [x, y, width, height] }]) => ({ name, textBox: { x, y, width, height } })),
+  all: Object.entries(DESIGN_LOOKS).map(([name, { textBox: [x, y, width, height], style }]) => ({
+    name,
+    textBox: { x, y, width, height },
+    text: {
+      font: style.font,
+      size: style.size,
+      letterSpacing: style.letterSpacing,
+      lineSpacing: style.lineSpacing ?? 0,
+      allCaps: style.capitalization === ALL_CAPS,
+      shadow: style.textShadow?.enable ? { angle: style.textShadow.angle, offset: style.textShadow.offset, radius: style.textShadow.radius, opacity: style.textShadow.opacity } : null,
+    },
+  })),
 };
 
 export function checkDesign(name) {
