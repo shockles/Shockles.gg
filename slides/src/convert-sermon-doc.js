@@ -55,6 +55,10 @@
 //           Points and Series graphics, so ISM Slides colors its Preview to match (the shape: see
 //           presentation-writer/groups.js).
 //
+// REFUSED_DOC_MESSAGE: the message of the error convertSermonDoc throws for a Sermon Doc that is too
+//           large or damaged to read (never half read), an Error named 'RefusedDocError' so ISM Slides
+//           can tell it from other errors; ISM Slides gives it too for a file too large to read at all.
+//
 // pictureFormat(bytes) tells the page whether a picked file can be the Series graphic or Series
 // background before it is used: 'png' or 'jpeg' by its first bytes, or null for anything else.
 //
@@ -73,7 +77,7 @@
 // selection is { ids, placements }, and gap counts the Preview's Points, Verses and Series graphic
 // Slides (all of it: see slide-maker/edits.js).
 
-import { readSermonDoc } from './doc-reader.js';
+import { readSermonDoc, REFUSED_DOC_MESSAGE } from './doc-reader.js';
 import { canDropSelection, makeSlides, moveInOrder, moveSelectionInOrder, removeFromOrder, restoreToOrder, WORDS_PER_SLIDE } from './slide-maker/index.js';
 import {
   anyPictureUsed,
@@ -91,7 +95,7 @@ import {
   writeTextBackup,
 } from './presentation-writer/index.js';
 
-export { canDropSelection, DESIGNS, GROUP_COLORS, moveInOrder, moveSelectionInOrder, pictureFormat, removeFromOrder, restoreToOrder, SCALINGS, WORDS_PER_SLIDE };
+export { canDropSelection, DESIGNS, GROUP_COLORS, moveInOrder, moveSelectionInOrder, pictureFormat, REFUSED_DOC_MESSAGE, removeFromOrder, restoreToOrder, SCALINGS, WORDS_PER_SLIDE };
 
 export function convertSermonDoc(
   docxBytes,

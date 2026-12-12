@@ -19,8 +19,35 @@
 import { unzipSync, strFromU8 } from '../vendor/fflate/fflate.js';
 import { parseXml, childNamed, childrenNamed } from './xml.js';
 
+/** The message every refused Sermon Doc gives: one over a limit is never half read. */
+export const REFUSED_DOC_MESSAGE = 'This Sermon Doc is too large or damaged to read.';
+
+function refuseDoc() {
+  throw Object.assign(new Error(REFUSED_DOC_MESSAGE), { name: 'RefusedDocError' });
+}
+
+// The parts of the .docx that are read, and the most each may unpack to. Every other part,
+// pictures included, is skipped without being unpacked.
+const READ_PARTS = new Set(['word/document.xml', 'word/numbering.xml']);
+const MAX_PART_BYTES = 20_000_000;
+
+// Each entry in a zip's central directory takes at least this many bytes, so a zip claiming more
+// entries than its bytes could hold (as a crafted ZIP64 record can, by the billion) is damaged.
+const MIN_ENTRY_BYTES = 46;
+
 export function readSermonDoc(docxBytes) {
-  const files = unzipSync(toUint8Array(docxBytes));
+  const bytes = toUint8Array(docxBytes);
+  const maxEntries = Math.floor(bytes.length / MIN_ENTRY_BYTES);
+  let entries = 0;
+  const files = unzipSync(bytes, {
+    filter: ({ name, originalSize }) => {
+      entries += 1;
+      if (entries > maxEntries) refuseDoc();
+      if (!READ_PARTS.has(name)) return false;
+      if (originalSize > MAX_PART_BYTES) refuseDoc();
+      return true;
+    },
+  });
   const documentXml = files['word/document.xml'];
   if (!documentXml) throw new Error('This .docx has no word/document.xml');
   const numbering = files['word/numbering.xml'] ? readNumbering(parseXml(strFromU8(files['word/numbering.xml']))) : null;
@@ -123,27 +150,40 @@ function readList(pPr, listCounter) {
   const numId = childNamed(numPr, 'w:numId')?.attrs['w:val'];
   if (!numId || numId === '0') return null;
   const level = Number(childNamed(numPr, 'w:ilvl')?.attrs['w:val'] ?? 0);
+  if (!Number.isInteger(level) || level < 0 || level > MAX_LIST_LEVEL) refuseDoc();
   return listCounter(numId, level);
 }
 
-// numbering: { [numId]: { abstractId, levels: { [level]: { format, text, start } } } }
+// Word's deepest list level, and the highest number a list may count to: a damaged or crafted
+// doc could otherwise count forever or build enormous numerals.
+const MAX_LIST_LEVEL = 8;
+const MAX_LIST_NUMBER = 10000;
+
+function listNumber(value) {
+  const number = Number(value);
+  if (!Number.isInteger(number) || number < 0 || number > MAX_LIST_NUMBER) refuseDoc();
+  return number;
+}
+
+// numbering: Map of numId to { abstractId, levels }, levels a Map of level to { format, text, start }.
+// Maps, so a doc's ids (even '__proto__') can't reach JavaScript's built-in properties.
 function readNumbering(root) {
-  const abstracts = {};
+  const abstracts = new Map();
   for (const abstract of childrenNamed(root, 'w:abstractNum')) {
-    const levels = {};
+    const levels = new Map();
     for (const lvl of childrenNamed(abstract, 'w:lvl')) {
-      levels[Number(lvl.attrs['w:ilvl'])] = {
+      levels.set(Number(lvl.attrs['w:ilvl']), {
         format: childNamed(lvl, 'w:numFmt')?.attrs['w:val'] ?? 'decimal',
         text: childNamed(lvl, 'w:lvlText')?.attrs['w:val'] ?? '',
-        start: Number(childNamed(lvl, 'w:start')?.attrs['w:val'] ?? 1),
-      };
+        start: listNumber(childNamed(lvl, 'w:start')?.attrs['w:val'] ?? 1),
+      });
     }
-    abstracts[abstract.attrs['w:abstractNumId']] = levels;
+    abstracts.set(abstract.attrs['w:abstractNumId'], levels);
   }
-  const nums = {};
+  const nums = new Map();
   for (const num of childrenNamed(root, 'w:num')) {
     const abstractId = childNamed(num, 'w:abstractNumId')?.attrs['w:val'];
-    nums[num.attrs['w:numId']] = { abstractId, levels: abstracts[abstractId] ?? {} };
+    nums.set(num.attrs['w:numId'], { abstractId, levels: abstracts.get(abstractId) ?? new Map() });
   }
   return nums;
 }
@@ -151,23 +191,24 @@ function readNumbering(root) {
 // Counts list items as Word does: per abstract list, each level counting up and
 // restarting whenever a shallower level moves on.
 function makeListCounter(numbering) {
-  const counters = {};
+  const counters = new Map();
   return (numId, level) => {
-    const num = numbering?.[numId];
-    const levels = num?.levels ?? {};
-    const definition = levels[level] ?? { format: 'decimal', text: `%${level + 1}.`, start: 1 };
+    const num = numbering?.get(numId);
+    const levels = num?.levels ?? new Map();
+    const definition = levels.get(level) ?? { format: 'decimal', text: `%${level + 1}.`, start: 1 };
     const kind = definition.format === 'bullet' ? 'bullet' : 'number';
-    const key = num?.abstractId ?? `num${numId}`;
-    const counts = (counters[key] ??= []);
-    counts[level] = counts[level] === undefined ? definition.start : counts[level] + 1;
+    const key = num?.abstractId === undefined ? `num ${numId}` : `abstract ${num.abstractId}`;
+    if (!counters.has(key)) counters.set(key, []);
+    const counts = counters.get(key);
+    counts[level] = counts[level] === undefined ? definition.start : listNumber(counts[level] + 1);
     counts.length = level + 1;
     const label =
       kind === 'bullet'
         ? definition.text
         : definition.text.replace(/%(\d)/g, (_, levelNumber) => {
             const at = Number(levelNumber) - 1;
-            const format = levels[at]?.format ?? 'decimal';
-            return formatNumber(counts[at] ?? levels[at]?.start ?? 1, format);
+            const format = levels.get(at)?.format ?? 'decimal';
+            return formatNumber(counts[at] ?? levels.get(at)?.start ?? 1, format);
           });
     return { kind, level, label };
   };
