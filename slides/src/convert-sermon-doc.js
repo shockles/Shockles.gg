@@ -46,6 +46,23 @@
 //           "Fire; Gospel.proBundle", "Fire; Gospel.txt"), with the Design's name after the
 //           Presentation's in any Design but the default ("Fire; Gospel Warehouse High.pro")
 //
+// outlineMakesSlides(text) says whether a Sermon outline has anything to build: a Point or a Passage line
+// (not when it is still the empty template).
+// outlinePassages(text) lists the Passages of a Sermon outline (the Sermon item's description text)
+// whose verses must be fetched, in order: [{ reference, translation, usfmPassageIds }]
+// (what each holds: see slide-maker/sermon-outline.js).
+// convertSermonOutline(outlineText, passageTexts, { seriesTitle, itemTitle, wordsPerSlide, seriesGraphic,
+//                  seriesGraphicPlacements, seriesBackground, seriesGraphicScaling, seriesBackgroundScaling,
+//                  design, order, removed }?)
+// returns what convertSermonDoc returns, for a Sermon outline in place of a Sermon Doc, always in a
+// built-in Design.
+// passageTexts: an array, passageTexts[i] being the fetched text of outlinePassages(outlineText)[i]:
+//           an array of the YouVersion Platform's HTML content, one string per usfmPassageIds entry
+//           (null for one not fetched), or null for the whole Passage (see readSermonOutline in
+//           slide-maker/sermon-outline.js)
+// seriesTitle, itemTitle: the Plan's series and the Sermon item's title, which name the Presentation
+//           with the outline's Message Title (see outlineName in slide-maker/index.js)
+//
 // WORDS_PER_SLIDE: { min, max, default }, the Words per Slide range the page offers and its starting value.
 // SCALINGS: the Scalings the page offers, in ProPresenter's names, each with how it meets the screen
 //           (its shape: see presentation-writer/pictures.js).
@@ -78,7 +95,18 @@
 // Slides (all of it: see slide-maker/edits.js).
 
 import { readSermonDoc, REFUSED_DOC_MESSAGE } from './doc-reader.js';
-import { canDropSelection, makeSlides, moveInOrder, moveSelectionInOrder, removeFromOrder, restoreToOrder, WORDS_PER_SLIDE } from './slide-maker/index.js';
+import {
+  canDropSelection,
+  makeOutlineSlides,
+  makeSlides,
+  moveInOrder,
+  moveSelectionInOrder,
+  outlineMakesSlides,
+  outlinePassages,
+  removeFromOrder,
+  restoreToOrder,
+  WORDS_PER_SLIDE,
+} from './slide-maker/index.js';
 import {
   anyPictureUsed,
   bundledPictures,
@@ -95,29 +123,46 @@ import {
   writeTextBackup,
 } from './presentation-writer/index.js';
 
-export { canDropSelection, DESIGNS, GROUP_COLORS, moveInOrder, moveSelectionInOrder, pictureFormat, REFUSED_DOC_MESSAGE, removeFromOrder, restoreToOrder, SCALINGS, WORDS_PER_SLIDE };
+export {
+  canDropSelection,
+  DESIGNS,
+  GROUP_COLORS,
+  moveInOrder,
+  moveSelectionInOrder,
+  outlineMakesSlides,
+  outlinePassages,
+  pictureFormat,
+  REFUSED_DOC_MESSAGE,
+  removeFromOrder,
+  restoreToOrder,
+  SCALINGS,
+  WORDS_PER_SLIDE,
+};
 
-export function convertSermonDoc(
-  docxBytes,
-  templateBytes,
-  {
-    fileName,
+export function convertSermonDoc(docxBytes, templateBytes, { fileName, wordsPerSlide, seriesGraphic, seriesGraphicPlacements, order, removed, ...pictures } = {}) {
+  checkDesign(pictures.design ?? DESIGNS.default);
+  const paragraphs = readSermonDoc(docxBytes);
+  // Without a Series graphic, placements make no Slides, so the page's Preview matches the download.
+  const presentation = makeSlides(paragraphs, { fileName, wordsPerSlide, seriesGraphicPlacements: seriesGraphic ? seriesGraphicPlacements : [], order, removed });
+  return presentationResult(presentation, templateBytes, { seriesGraphic, ...pictures });
+}
+
+export function convertSermonOutline(outlineText, passageTexts, { seriesTitle, itemTitle, wordsPerSlide, seriesGraphic, seriesGraphicPlacements, order, removed, ...pictures } = {}) {
+  checkDesign(pictures.design ?? DESIGNS.default);
+  const presentation = makeOutlineSlides(outlineText, passageTexts, {
+    seriesTitle,
+    itemTitle,
     wordsPerSlide,
-    seriesGraphic,
-    seriesGraphicPlacements,
-    seriesBackground,
-    seriesGraphicScaling,
-    seriesBackgroundScaling,
-    design = DESIGNS.default,
+    seriesGraphicPlacements: seriesGraphic ? seriesGraphicPlacements : [],
     order,
     removed,
-  } = {},
-) {
-  checkDesign(design);
-  const paragraphs = readSermonDoc(docxBytes);
-  // Without a Series graphic, placements make no Slides, so the page's Preview matches the download;
-  // and without a Series graphic Slide, the picture isn't used, so it stays out of the .proBundle.
-  const presentation = makeSlides(paragraphs, { fileName, wordsPerSlide, seriesGraphicPlacements: seriesGraphic ? seriesGraphicPlacements : [], order, removed });
+  });
+  return presentationResult(presentation, undefined, { seriesGraphic, ...pictures });
+}
+
+// The Slide maker's Presentation with everything the page needs from the Presentation writer.
+function presentationResult(presentation, templateBytes, { seriesGraphic, seriesBackground, seriesGraphicScaling, seriesBackgroundScaling, design = DESIGNS.default }) {
+  // Without a Series graphic Slide, the picture isn't used, so it stays out of the .proBundle.
   const seriesGraphicUsed = presentation.slides.some((slide) => slide.kind === 'seriesGraphic');
   const pictures = bundledPictures({
     seriesGraphic: { picture: seriesGraphicUsed ? seriesGraphic : null, scaling: seriesGraphicScaling },

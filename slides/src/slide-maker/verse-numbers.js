@@ -40,3 +40,12 @@ export function innerVerseNumber(text, number) {
 export function verseSlideText(number, text) {
   return number === null ? text : `${number} ${text}`;
 }
+
+/**
+ * The verse number a Verse Slide's text starts with, as verseSlideText writes it, or null (a Verse
+ * with no number, any other Slide).
+ */
+export function verseNumberOf(slide) {
+  const number = slide.kind === 'verse' ? slide.text.match(/^\d+(?= )/)?.[0] : undefined;
+  return number === undefined ? null : Number(number);
+}

@@ -13,8 +13,8 @@ import {
   tidyLines,
   tidyVerseText,
 } from './marked-text.js';
-import { referenceBeforeVerse, referenceLine } from './bible-references.js';
-import { innerVerseNumber, leadingVerseNumber, verseSlideText } from './verse-numbers.js';
+import { inSkippedGap, referenceBeforeVerse, referenceForVerses, referenceLine } from './bible-references.js';
+import { innerVerseNumber, leadingVerseNumber, verseNumberOf, verseSlideText } from './verse-numbers.js';
 import { addWarning, slide } from './slides.js';
 import { graphicPlaceId } from './series-graphics.js';
 import { sentenceSlides } from './points.js';
@@ -61,12 +61,6 @@ export function passageResumedAt(paragraphs, start, passage, wordsPerSlide) {
   return passageRun(paragraphs, start, colorOf(paragraph), reference, wordsPerSlide);
 }
 
-// Whether a verse number falls between the pieces of a Reference with semicolons ("9" in
-// "John 16:7; 12-13").
-function inSkippedGap(number, { skips }) {
-  return Object.entries(skips).some(([before, after]) => number > Number(before) && number < after);
-}
-
 /**
  * The Warnings about a whole Passage, once it is over: its Verses against its Reference's range.
  * wordsPerSlide is the Words per Slide its runs were split by.
@@ -82,22 +76,30 @@ export function passageEndWarnings({ reference, verses }, wordsPerSlide) {
  * into the next Slide only when that Slide is a Verse from the same run that comes later in the doc;
  * anything else ends the run: speaker notes in the doc, a Series graphic, the end, or a move. So
  * removing a Verse from the middle of a run doesn't split it, and moving a Verse ahead of an earlier
- * one does. The one place this rule lives.
+ * one does. The one place this rule lives. Which pieces of the Reference a run names is decided by
+ * referenceForVerses (see bible-references.js).
  */
 export function endRuns(slides, runOf) {
+  let runStart = 0;
   return slides.map((verseSlide, i) => {
     const here = runOf.get(verseSlide);
     if (!here) return verseSlide;
+    const previous = runOf.get(slides[i - 1]);
+    if (!(previous?.run === here.run && previous.at < here.at)) runStart = i;
     const next = runOf.get(slides[i + 1]);
-    return next?.run === here.run && next.at > here.at ? verseSlide : endingRun(verseSlide);
+    return next?.run === here.run && next.at > here.at ? verseSlide : endingRun(verseSlide, slides.slice(runStart, i + 1));
   });
 }
 
 // A Passage's Verse Slide as it is when it ends a run of the Passage: carrying the Reference, which
-// its group already names.
-function endingRun(verseSlide) {
-  return { ...verseSlide, reference: verseSlide.group };
+// its group already names. When the Reference skips verses ("Matthew 2:1-12, 16-18") and the run
+// holds only some of its pieces (a Series graphic between them), it names only those ("Matthew 2:16-18").
+function endingRun(verseSlide, run) {
+  const numbers = run.map(verseNumberOf).filter((number) => number !== null);
+  const reference = numbers.length ? referenceForVerses(verseSlide.group, Math.min(...numbers), Math.max(...numbers)) : verseSlide.group;
+  return { ...verseSlide, reference };
 }
+
 
 // One run of a Passage: the paragraphs from `from` on that carry it, one Verse Slide per Verse
 // (which of them carry the Reference: see endRuns).

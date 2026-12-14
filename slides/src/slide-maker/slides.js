@@ -6,7 +6,8 @@
  *   text:      line breaks kept ('\n'); empty on a Series graphic Slide
  *   reference: null except on the last Verse of each run of a Passage (a Passage can stop for
  *              speaker notes, or for a Series graphic, and pick up again; moves and removes make
- *              runs too: see endRuns in passages.js), where it names the whole Passage
+ *              runs too: see endRuns in passages.js), where it names the whole Passage, or only
+ *              the run's pieces of a Reference that skips verses
  *   group:     the Passage's Reference, "Point", "Verse" (Loose verses) or "Series graphic"
  *   warnings:  the Warnings about this Slide; they start empty, and a Series graphic Slide has none
  * A text Slide also has id: the id of the Point or Verse it comes from, the same as the id of the

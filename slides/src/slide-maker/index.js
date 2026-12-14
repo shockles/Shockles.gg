@@ -14,6 +14,11 @@
 //             were all removed is left out
 //   removed (in the result): the removed Points and Verses in doc order, [{ id, slides }], each
 //             Slide as { kind, text }
+//
+// makeOutlineSlides(text, passageTexts, { seriesTitle, itemTitle, wordsPerSlide, seriesGraphicPlacements, order, removed }?)
+// returns the same for a Sermon outline (how its lines become paragraphs, and what passageTexts
+// holds: see sermon-outline.js), its Warnings about Passages it couldn't get first, named by
+// outlineName below. outlinePassages(text) lists the Passages whose text it needs; outlineMakesSlides(text) says whether it has anything to build.
 
 import { markedPieces, paragraphText } from './marked-text.js';
 import { WORDS_PER_SLIDE, pointSlides } from './points.js';
@@ -24,8 +29,15 @@ import { canDropSelection, editedOrder, moveInOrder, moveSelectionInOrder, point
 import { looseVerseAt } from './loose-verses.js';
 import { cueAt } from './cues.js';
 import { labelAt } from './labels.js';
+import { outlineMakesSlides, outlinePassages, readSermonOutline } from './sermon-outline.js';
 
-export { canDropSelection, moveInOrder, moveSelectionInOrder, removeFromOrder, restoreToOrder, WORDS_PER_SLIDE };
+export { canDropSelection, moveInOrder, moveSelectionInOrder, outlineMakesSlides, outlinePassages, removeFromOrder, restoreToOrder, WORDS_PER_SLIDE };
+
+export function makeOutlineSlides(text, passageTexts, { seriesTitle, itemTitle, ...options } = {}) {
+  const outline = readSermonOutline(text, passageTexts);
+  const made = makeSlides(outline.paragraphs, options);
+  return { ...made, name: outlineName(outline.title, seriesTitle, itemTitle), warnings: [...outline.warnings, ...made.warnings] };
+}
 
 export function makeSlides(paragraphs, { fileName, wordsPerSlide = WORDS_PER_SLIDE.default, seriesGraphicPlacements, order, removed } = {}) {
   const slides = [];
@@ -142,6 +154,16 @@ function firstLine(paragraphs) {
     if (line) return line;
   }
   return null;
+}
+
+// A Sermon outline's name: "Series; Message Title" ("Momentum; Repent"), or with no Message Title
+// "Series; Sermon item title", as a Sermon Doc from a Plan is named; with no series, the Message
+// Title, else the Sermon item title.
+function outlineName(messageTitle, seriesTitle, itemTitle) {
+  const title = messageTitle ?? (itemTitle?.trim() || null);
+  const series = seriesTitle?.trim();
+  if (!title) return series || UNNAMED;
+  return series ? `${series}; ${title}` : title;
 }
 
 // File names that say nothing about the sermon.

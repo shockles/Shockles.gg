@@ -9,7 +9,9 @@
 //   automatic: whether a Series graphic goes there by itself once one is picked (which places do: see
 //              Graphic place in GLOSSARY.md)
 
+import { skipsAfterVerse } from './bible-references.js';
 import { seriesGraphicSlide } from './slides.js';
+import { verseNumberOf } from './verse-numbers.js';
 
 /**
  * The id of the graphic place before a Point or a Verse, which is also that Point or Verse's own id
@@ -26,9 +28,21 @@ export function graphicPlaceId(paragraph, earlierInParagraph = 0) {
 export const FIRST_PLACE = 'start';
 export const LAST_PLACE = 'end';
 
-// Whether the graphic place between these two text Slides (null past either end) is automatic.
+// Whether the graphic place between these two text Slides (null past either end) is automatic: all
+// but one inside a Passage between two Verses that follow on (same group, so two Passages with the
+// same Reference side by side read as one). Where a Reference skips verses ("Matthew 2:1-12, 16-18",
+// between 12 and 16) is automatic too. *(Between Passages and at a skip since 2026-12-13, the user's
+// choice, so an outline's back-to-back Passages get them.)*
 const isAutomatic = (slideBefore, slideAfter) =>
-  Boolean(slideBefore || slideAfter) && (!slideBefore || !slideAfter || slideBefore.kind === 'point' || slideAfter.kind === 'point');
+  Boolean(slideBefore || slideAfter) &&
+  (!slideBefore || !slideAfter || slideBefore.kind === 'point' || slideAfter.kind === 'point' ||
+    slideBefore.group !== slideAfter.group || endsPiece(slideBefore));
+
+// Whether a Verse Slide is the last Verse of a piece of its Reference that skips verses after it.
+function endsPiece(verseSlide) {
+  const number = verseNumberOf(verseSlide);
+  return number !== null && skipsAfterVerse(verseSlide.group, number);
+}
 
 /**
  * The Slides with the Series graphic Slides placements call for, and the graphic places (see above):
